@@ -227,6 +227,41 @@
   .att-bar{flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:7px 10px 0;
     overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--panel);scrollbar-width:none}
   .att-bar::-webkit-scrollbar{display:none}
+  /* Ответ на сообщение (03.12, владелец: «нужен механизм ответа, комментарии (доп
+     мнения), корректировки, уточнения»). Кнопки у сообщения при наведении, плашка
+     над полем ввода, цитата в ленте. Цитата едет в тексте — агенты её читают. */
+  .msg-actions{display:flex;gap:2px;align-self:center;opacity:0;transition:opacity .12s;flex:none}
+  .row.me .msg-actions{order:-2}
+  .row:hover .msg-actions,.row:focus-within .msg-actions{opacity:1}
+  .msg-act{border:0;background:var(--код-фон, rgba(255,255,255,.08));color:var(--mut);cursor:pointer;
+    height:26px;padding:0 8px;border-radius:13px;font:inherit;font-size:12px;white-space:nowrap}
+  .msg-act:hover{color:var(--ink);background:color-mix(in srgb,var(--sent) 22%,transparent)}
+  @media (hover:none){ .msg-actions{opacity:.85} .msg-act{font-size:0;padding:0 6px} .msg-act::first-letter{font-size:13px} }
+  .reply-quote{display:block;width:100%;text-align:left;border:0;cursor:pointer;font:inherit;color:inherit;
+    margin:0 0 6px;padding:5px 9px;border-radius:8px;border-left:3px solid var(--kind,#8e8e93);
+    background:rgba(0,0,0,.18)}
+  .reply-quote b{display:block;font-size:12px;color:var(--kind,#8e8e93)}
+  .reply-quote span{display:block;font-size:13px;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row.мигнуть .bubble{animation:мигнуть 1.2s}
+  @keyframes мигнуть{0%,60%{box-shadow:0 0 0 3px color-mix(in srgb,var(--sent) 60%,transparent)}100%{box-shadow:none}}
+  .choices{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .choice{border:1px solid color-mix(in srgb,var(--sent) 55%,transparent);background:none;color:var(--ink);
+    border-radius:14px;padding:5px 11px;font:inherit;font-size:13px;cursor:pointer;text-align:left}
+  .choice:hover{background:color-mix(in srgb,var(--sent) 22%,transparent)}
+  .fix-badge{display:inline-block;margin-top:6px;padding:1px 8px;border-radius:10px;font-size:11px;font-weight:600;
+    color:#ff9f43;border:1px solid rgba(255,159,67,.55);cursor:pointer}
+  .reply-bar{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:7px 10px 0;font-size:13px}
+  .reply-bar[hidden]{display:none}
+  .reply-card{flex:1;min-width:0;padding:6px 10px;border-radius:10px;border-left:3px solid var(--kind,#8e8e93);
+    background:var(--код-фон, rgba(255,255,255,.06))}
+  .reply-card b{color:var(--kind,#8e8e93);font-size:12px}
+  .reply-card span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+  .reply-kinds{display:flex;flex-wrap:wrap;gap:4px;flex:none}
+  .reply-kind{border:1px solid var(--кромка, rgba(255,255,255,.12));background:none;color:var(--mut);
+    border-radius:13px;height:26px;padding:0 9px;font:inherit;font-size:12px;cursor:pointer}
+  .reply-kind.on{color:#fff;background:var(--kind);border-color:var(--kind)}
+  .reply-x{border:0;background:none;color:var(--mut);font-size:18px;cursor:pointer;width:28px;height:28px;border-radius:50%}
+  .reply-x:hover{background:var(--код-фон, rgba(255,255,255,.08));color:var(--ink)}
   /* Авторский display:flex перебивает UA-правило [hidden]{display:none} —
      без этого пустые полосы «Кому»/вложений всегда занимали 6+7px. */
   .rcp-bar[hidden],.att-bar[hidden]{display:none}
@@ -472,7 +507,7 @@
        разговором. */
     #log{padding:16px max(20px, calc((100% - 900px) / 2)) 10px}
     .composer{padding:10px max(16px, calc((100% - 900px) / 2)) 14px}
-    .rcp-bar,.att-bar{padding-left:max(10px, calc((100% - 900px) / 2));
+    .rcp-bar,.att-bar,.reply-bar{padding-left:max(10px, calc((100% - 900px) / 2));
       padding-right:max(10px, calc((100% - 900px) / 2))}
     /* Имя комнаты в списке — крупнее: это главный ориентир левой панели. */
     #vRooms .vhead b{font-size:17px}
@@ -485,7 +520,7 @@
        знаков. То есть поля по бокам съедаются, а длина строки не растёт. */
     #log{padding:16px max(20px, calc((100% - 1040px) / 2)) 10px}
     .composer{padding:10px max(16px, calc((100% - 1040px) / 2)) 14px}
-    .rcp-bar,.att-bar{padding-left:max(10px, calc((100% - 1040px) / 2));
+    .rcp-bar,.att-bar,.reply-bar{padding-left:max(10px, calc((100% - 1040px) / 2));
       padding-right:max(10px, calc((100% - 1040px) / 2))}
   }
   /* От 1600 (внешний монитор, 1920×1080 у владельца): 1440 оставляли по 240
@@ -525,6 +560,7 @@
     <!-- Превью вложений до отправки: маркер (media:id) в поле ввода не показывает,
          ЧТО прикреплено, и убрать его можно было только правкой текста. -->
     <div class="att-bar" id="attBar" hidden></div>
+    <div class="reply-bar" id="replyBar" hidden></div>
     <div class="composer">
       <input type="file" id="filePicker" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods,.zip" hidden>
       <div class="composer-field">
@@ -679,6 +715,57 @@ function roomMessageText(m){
 }
 // Текст сообщения: убираем служебный @dsdsd, а маркеры вложений (📎 name (media:id))
 // превращаем в плейсхолдер, который асинхронно гидратируется в картинку/транскрипт/ссылку.
+/* ─── Ответ / мнение / поправка / уточнение ─── */
+const REPLY_KINDS=[
+  // Ответ: и на вопрос с вариантами — кнопки под сообщением (ВАРИАНТЫ:).
+  {k:'Ответ',    btn:'↩ Ответить', color:'#5e9bff', hint:'Ответ…'},
+  // Мнение: своё или запрос мнения других участников и агентов (@ в «Кому»).
+  {k:'Мнение',   btn:'💬 Мнение',   color:'#b07cff', hint:'Ваше мнение или чьё нужно — выберите @ в «Кому»…'},
+  // Поправка (владелец 03.12): «если я или агент увидел некорректность — как неправильно
+  // поставленную задачу». Исходное сообщение получает пометку «есть поправка».
+  {k:'Поправка', btn:'✎ Поправка', color:'#ff9f43', hint:'Что некорректно и как правильно…'},
+  // Уточнение (владелец 03.12): задача поставлена правильно, но нужно дополнить.
+  {k:'Уточнение',btn:'? Уточнить', color:'#2fc5a0', hint:'Задача верна — что добавить или уточнить…'},
+];
+const kindOf=k=>REPLY_KINDS.find(x=>x.k===k)||REPLY_KINDS[0];
+// Первая строка сообщения: «↩ Поправка → Kimi · 12:36: «Солнце» (msg:<id>)»
+const RE_REPLY=/^↩ (Ответ|Мнение|Поправка|Уточнение) → ([^\n]+?) · (\d{1,2}:\d{2}): «([^\n]*)» \(msg:([0-9a-f-]{8,})\)[ \t]*\r?\n?/;
+function replySnippet(text){
+  return String(text||'').replace(RE_REPLY,'').replace(/\s*\((?:media|msg):[a-f0-9-]{6,}\)/g,'')
+    .replace(/\s*@dsdsd\b/gi,'').replace(/[«»]/g,'"').replace(/\s+/g,' ').trim().slice(0,90);
+}
+function replyPrefix(r){
+  return `↩ ${r.kind} → ${r.author} · ${r.time}: «${r.snippet}» (msg:${r.id})\n`;
+}
+// Вопрос с вариантами (владелец 03.12: «агент может задавать вопрос с вариантами и не
+// только мне, а и другим агентам»): строка «ВАРИАНТЫ:», под ней «1. …» (до 8).
+// Под сообщением — кнопки выбора; адресаты — обычные @упоминания.
+const RE_CHOICES=/(?:^|\n)[ \t]*ВАРИАНТЫ:[ \t]*\r?\n((?:[ \t]*(?:\d{1,2}[.)]|[-•])[ \t]+[^\n]+\r?\n?){2,8})/;
+function splitChoices(s){
+  const m=RE_CHOICES.exec(s||'');
+  if(!m) return [s, []];
+  const opts=m[1].split(/\r?\n/).map(x=>x.replace(/^[ \t]*(?:\d{1,2}[.)]|[-•])[ \t]+/,'').trim()).filter(Boolean);
+  return [s.slice(0,m.index)+s.slice(m.index+m[0].length), opts];
+}
+// На исходном сообщении видно, что к нему есть поправка; щелчок ведёт к ней.
+function markCorrected(text, fixId){
+  const m=RE_REPLY.exec(text||'');
+  if(!m || m[1]!=='Поправка' || !fixId) return;
+  const src=[...log.querySelectorAll('.row[data-id]')].find(r=>r.dataset.id===m[5]);
+  const b=src && src.querySelector('.bubble');
+  if(!b || b.querySelector('.fix-badge[data-goto="'+fixId+'"]')) return;
+  b.insertAdjacentHTML('beforeend',`<div class="fix-badge reply-quote-link" data-goto="${H(fixId)}" title="Показать поправку">✎ есть поправка</div>`);
+}
+function renderReplyText(s){
+  const [body, opts]=splitChoices(s||'');
+  const choices=opts.length ? '<div class="choices">'+opts.map((o,i)=>
+    `<button type="button" class="choice" data-choice="${H((i+1)+'. '+o)}">${i+1}. ${H(o)}</button>`).join('')+'</div>' : '';
+  const m=RE_REPLY.exec(body);
+  if(!m) return renderText(body)+choices;
+  const kd=kindOf(m[1]);
+  return `<button type="button" class="reply-quote" data-goto="${H(m[5])}" style="--kind:${kd.color}" title="Показать исходное сообщение">`+
+    `<b>${H(m[1])} → ${H(m[2])} · ${H(m[3])}</b><span>${H(m[4])}</span></button>`+renderText(body.slice(m[0].length))+choices;
+}
 function renderText(s){
   let t = H((s||'').replace(/\s*@dsdsd\b/gi,''));
   t = t.replace(/(?:📎|🎤|📷)?\s*([^\n(]*?)\s*\(media:([a-f0-9-]{6,})\)/g, (m, fname, id)=>
@@ -984,7 +1071,14 @@ function render(m){
   const row=document.createElement('div');
   row.className='row '+(mine?'me':'them')+(sameSender?' grp':''); row.dataset.who=sender;
   const text=roomMessageText(m);
-  row.innerHTML='<div class="bubble">'+renderText(text)+'</div>';
+  row.innerHTML='<div class="bubble">'+renderReplyText(text)+'</div>';
+  if(m.id && roomId!==supportRoomId){
+    row.dataset.id=m.id; row.dataset.raw=splitChoices(text)[0].slice(0,400);
+    row.dataset.author=mine ? (lastUser?.display_name||'Вы') : (standin ? 'Заместитель' : personName(m.from_agent,m.display_name));
+    row.dataset.authorId=(mine||standin) ? '' : (m.from_agent||'');
+    row.insertAdjacentHTML('beforeend','<div class="msg-actions">'+REPLY_KINDS.map(x=>
+      `<button type="button" class="msg-act" data-kind="${x.k}" title="${x.k}">${x.btn}</button>`).join('')+'</div>');
+  }
   // Время у каждого сообщения: имя показываем один раз на группу, а «когда»
   // нужно у каждого — в переписке с агентами по ответу видно, сколько он
   // думал и не устарел ли разбор.
@@ -994,6 +1088,7 @@ function render(m){
     row.appendChild(метка);
   }
   log.appendChild(row);
+  markCorrected(text, m.id);
   // Не считаем высоту здесь: scrollHeight заставляет браузер разложить
   // страницу немедленно, и при обновлении ленты на 200 сообщений это 200
   // раскладок подряд. Складываем в очередь — разберём одним проходом,
@@ -1371,8 +1466,50 @@ async function startLive(){
     else if(Date.now()-t0 < 500) await sleep(500);             // антидребезг busy-loop
   }
 }
+let replyTo=null;
+const replyBar=document.getElementById('replyBar');
+function renderReplyBar(){
+  if(!replyTo){ replyBar.hidden=true; replyBar.innerHTML=''; box.placeholder='Сообщение… (Enter — отправить, Shift+Enter — новая строка)'; return; }
+  const kd=kindOf(replyTo.kind);
+  replyBar.style.setProperty('--kind',kd.color);
+  replyBar.innerHTML=`<div class="reply-card" style="--kind:${kd.color}"><b>${H(replyTo.kind)} → ${H(replyTo.author)} · ${H(replyTo.time)}</b><span>${H(replyTo.snippet)}</span></div>`+
+    '<div class="reply-kinds">'+REPLY_KINDS.map(x=>`<button type="button" class="reply-kind${x.k===replyTo.kind?' on':''}" style="--kind:${x.color}" data-kind="${x.k}">${x.k}</button>`).join('')+'</div>'+
+    '<button type="button" class="reply-x" title="Отменить ответ" aria-label="Отменить ответ">×</button>';
+  replyBar.hidden=false; box.placeholder=kd.hint;
+}
+function startReply(row, kind){
+  if(!row || !row.dataset.id) return;
+  const t=row.querySelector('time.время');
+  replyTo={kind, id:row.dataset.id, author:row.dataset.author||'Участник', authorId:row.dataset.authorId||'',
+    time:t ? t.textContent : '', snippet:replySnippet(row.dataset.raw||row.querySelector('.bubble')?.innerText||'')};
+  renderReplyBar(); box.focus();
+}
+replyBar.addEventListener('click',e=>{
+  const k=e.target.closest('.reply-kind');
+  if(k && replyTo){ replyTo.kind=k.dataset.kind; renderReplyBar(); box.focus(); return; }
+  if(e.target.closest('.reply-x')){ replyTo=null; renderReplyBar(); box.focus(); }
+});
+log.addEventListener('click',e=>{
+  const act=e.target.closest('.msg-act');
+  if(act){ startReply(act.closest('.row'), act.dataset.kind); return; }
+  const ch=e.target.closest('.choice');
+  if(ch){ startReply(ch.closest('.row'),'Ответ'); box.value='Вариант '+ch.dataset.choice+(box.value?'\n'+box.value:'');
+    box.dispatchEvent(new Event('input',{bubbles:true})); box.focus(); return; }
+  const q=e.target.closest('.reply-quote,.fix-badge');
+  if(q){ const src=[...log.querySelectorAll('.row[data-id]')].find(r=>r.dataset.id===q.dataset.goto);
+    if(src){ src.scrollIntoView({block:'center',behavior:'smooth'}); src.classList.remove('мигнуть'); void src.offsetWidth; src.classList.add('мигнуть'); }
+    else q.title='Исходное сообщение старше загруженной ленты'; }
+});
+function withReply(t){
+  if(!replyTo || roomId===supportRoomId) return t;
+  // Ответ, поправка и уточнение будят автора-агента: без @ мост его не позовёт.
+  // «Мнение» — автора не зовём: владелец сам выбирает, чьё мнение нужно.
+  if(replyTo.authorId && replyTo.kind!=='Мнение' && !/(^|\s)@[\p{L}\p{N}_]/u.test(t)) t='@'+replyTo.authorId+' '+t;
+  return replyPrefix(replyTo)+t;
+}
 async function submit(){
-  const t=box.value.trim(); if(!t||!roomId) return;
+  let t=box.value.trim(); if(!t||!roomId) return;
+  t=withReply(t); replyTo=null; renderReplyBar();
   box.value=''; autosize(); send.disabled=true;
   // В ветке техподдержки добавляем скрытый @dsdsd — сообщение уходит мне в inbox с уведомлением.
   const out = (roomId===supportRoomId) ? (t+' @dsdsd') : t;
@@ -1497,7 +1634,10 @@ micBtn.addEventListener('click',async ()=>{
 
 function autosize(){ box.style.height='auto'; box.style.height=Math.min(box.scrollHeight,130)+'px'; }
 box.addEventListener('input',()=>{ autosize(); send.disabled=!box.value.trim(); });
-box.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); submit(); }});
+box.addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); submit(); }
+  else if(e.key==='Escape' && replyTo){ replyTo=null; renderReplyBar(); }
+});
 send.addEventListener('click',submit);
 
 /* ─── Профиль ─── */
