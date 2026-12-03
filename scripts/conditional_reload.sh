@@ -161,20 +161,33 @@ _migrate() {
     return 1
 }
 
-if [ "$restart_full" = "1" ]; then
-    echo "[$(date -Iseconds)] full restart (compose-file or env changed)"
-    _prepull_base_images
-    docker compose $COMPOSE_FILES up -d --build
-    _migrate
-    exit 0
-fi
-
 # Helper: rebuild только тех сервисов которые ДЕЙСТВИТЕЛЬНО есть в compose.
 # В 2026-05 mcp-контейнер был removed (FastMCP native в cognitive_api), и
 # попытка `docker compose up mcp` падает с "no such service: mcp" — что
 # заваливает auto-deploy в loop. Phase A 2026-05-21: фильтруем по
 # `docker compose config --services`.
 COMPOSE_SERVICES=$(docker compose $COMPOSE_FILES config --services 2>/dev/null | tr '\n' ' ')
+
+_refresh_nginx_api_upstream() {
+    if [[ " $COMPOSE_SERVICES " != *" nginx "* ]]; then
+        return 0
+    fi
+    # Static upstreams resolve names when Nginx loads the configuration.
+    # Compose can move api to a new IP while leaving the proxy running.
+    echo "[$(date -Iseconds)] validating nginx config and refreshing the API upstream"
+    docker compose $COMPOSE_FILES exec -T nginx nginx -t
+    docker compose $COMPOSE_FILES exec -T nginx nginx -s reload
+}
+
+if [ "$restart_full" = "1" ]; then
+    echo "[$(date -Iseconds)] full restart (compose-file or env changed)"
+    _prepull_base_images
+    docker compose $COMPOSE_FILES up -d --build
+    _migrate
+    _refresh_nginx_api_upstream
+    exit 0
+fi
+
 services_to_build=""
 if [ "$rebuild_api" = "1" ] && echo " $COMPOSE_SERVICES " | grep -q " api "; then
     services_to_build="$services_to_build api"
@@ -189,6 +202,10 @@ if [ -n "$services_to_build" ]; then
     docker compose $COMPOSE_FILES up -d --build $services_to_build
     if echo " $services_to_build " | grep -q " api "; then
         _migrate
+        # If nginx.conf also changed, the existing branch below loads it.
+        if [ "$reload_nginx" = "0" ]; then
+            _refresh_nginx_api_upstream
+        fi
     fi
 elif [ "$rebuild_api" = "1" ] || [ "$rebuild_mcp" = "1" ]; then
     echo "[$(date -Iseconds)] api/mcp rebuild requested but no such services in compose ($COMPOSE_SERVICES) — skipping"
