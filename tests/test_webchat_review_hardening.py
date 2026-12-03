@@ -106,8 +106,8 @@ console.log('ok');
 
 class TestSupportAndAccept:
     def test_support_status_not_overwritten_by_presence(self):
-        fn = _js_function("updatePresence")
-        assert "roomId===supportRoomId" in fn and "техподдержка · отвечу здесь" in fn
+        fn = _js_function("applyPresence")
+        assert "roomId===supportRoomId" in fn and "Отвечу здесь" in fn
 
     def test_accept_covers_server_document_list(self):
         accept = re.search(r'id="filePicker" accept="([^"]+)"', WEBCHAT).group(1)

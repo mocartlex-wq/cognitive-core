@@ -88,6 +88,19 @@ class TestPresenceMapping:
         assert p["last_seen"] is None
 
     @pytest.mark.asyncio
+    async def test_listener_room_signal_is_separate_from_agent_presence(self):
+        seen = datetime(2026, 12, 3, 8, 47, tzinfo=timezone.utc)
+        d = await _detail([_participant(
+            agent_id="qwen", platform="orchestra-listener", last_seen_at=seen,
+        )])
+        p = d["participants"][0]
+        assert p["platform"] == "orchestra-listener"
+        assert p["last_seen_at"] == seen.isoformat()
+        assert p["online"] is False
+        assert p["last_seen"] is None
+        assert "p.last_seen_at, p.platform" in SRC
+
+    @pytest.mark.asyncio
     async def test_presence_does_not_disturb_existing_fields(self):
         d = await _detail([_participant(online=True, agent_label="Память")])
         p = d["participants"][0]
@@ -127,37 +140,33 @@ class TestPresenceSQL:
 
 class TestPresenceUI:
     def test_chip_shows_dot_for_online(self):
-        assert "p.online?'<i class=\"pdot\"></i>':''" in WEBCHAT
+        assert "p.online===true||p.listenerReady?'<i class=\"pdot\"></i>':''" in WEBCHAT
         assert ".rcp-chip .pdot{" in WEBCHAT
 
     def test_dedup_key_includes_presence(self):
         # Иначе бар не перерисуется, когда агент ожил: ключ не изменится.
-        assert "+':'+(p.online?1:0)" in WEBCHAT
+        assert "[p.agent_id,p.name,roomActivityLabel(p)]" in WEBCHAT
 
-    def test_status_line_counts_online(self):
-        assert "function updatePresence(" in WEBCHAT
-        assert "' на связи'" in WEBCHAT or "+' на связи'" in WEBCHAT
+    def test_presence_includes_recent_activity_without_online_badge(self):
+        assert "p.online===true || p.listenerReady || p.recent" in WEBCHAT
+        assert "m.origin==='standin'" in WEBCHAT
+        assert "now-ts>roomActivityWindowMs" in WEBCHAT
 
     def test_typing_wins_over_presence(self):
-        # applyPresence обязан уступать индикатору печати.
-        # Проверяем поведение, а не точную строку: после полировки 06.09 ветка
-        # печати снимает класс off и только потом выходит (CI упал на старой
-        # подстрочной проверке, локальный прогон этот файл не включал).
+        # Статус печати остаётся в шапке независимо от списка участников.
         i = WEBCHAT.index("function applyPresence(")
-        body = WEBCHAT[i:WEBCHAT.index("function updatePresence(", i)]
-        guard = body.index("if(typingLabels.length)")
-        ret = body.index("return;", guard)
-        write = body.index("chatStatus.textContent=presenceText")
-        assert guard < ret < write, "выход по печати должен стоять до записи статуса"
+        body = WEBCHAT[i:WEBCHAT.index("function updateTypingBar(", i)]
+        assert "else if(!typingLabels.length)" in body
+        assert body.index("else if(!typingLabels.length)") < body.index("chatStatus.textContent=''")
 
     def test_presence_updated_from_paint_after_typing(self):
         i_t = WEBCHAT.index("updateTypingBar(d && d.typing);")
-        i_p = WEBCHAT.index("updatePresence(d && d.participants);")
+        i_p = WEBCHAT.index("updateRoomPeople(d);")
         assert i_t < i_p, "печать должна применяться раньше присутствия"
 
     def test_recipients_call_kept(self):
         # Контракт, на который опирается tests/test_single_room_ui.py.
-        assert "renderRecipients(d && d.participants)" in WEBCHAT
+        assert "renderRecipients(active)" in WEBCHAT
         assert 'id="rcpBar"' in WEBCHAT
 
     def test_inline_script_parses(self, tmp_path):

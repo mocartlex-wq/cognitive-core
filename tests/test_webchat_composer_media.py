@@ -96,8 +96,8 @@ class TestExistingContractsKept:
 
     def test_recipients_and_presence(self):
         assert 'id="rcpBar"' in WEBCHAT
-        assert "renderRecipients(d && d.participants)" in WEBCHAT
-        assert "updatePresence(d && d.participants)" in WEBCHAT
+        assert "renderRecipients(active)" in WEBCHAT
+        assert "updateRoomPeople(d)" in WEBCHAT
 
     def test_embed_mode_kept(self):
         assert "embed" in WEBCHAT and "'embed'" in WEBCHAT

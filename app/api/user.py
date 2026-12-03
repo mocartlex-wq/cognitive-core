@@ -379,7 +379,7 @@ async def get_my_room_detail(room_id: str, request: Request):
             prows = await conn.fetch(
                 """
                 SELECT p.agent_id, COALESCE(p.role, 'member') AS role,
-                       p.joined_at, p.last_seen_at, s.agent_label,
+                       p.joined_at, p.last_seen_at, p.platform, s.agent_label,
                        COALESCE(p.auto_respond, false) AS auto_respond,
                        -- Второй переключатель заместителя. Он живёт в другой
                        -- таблице и до сих пор не показывался рядом с первым:
