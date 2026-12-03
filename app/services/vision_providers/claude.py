@@ -48,9 +48,12 @@ async def analyze(
     # [{"type":"image","source":{"type":"url","url":"..."}}, ..., {"type":"text","text":"..."}]
     content = []
     for url in frame_urls:
+        source = {"type": "url", "url": url}
+        if url.startswith("data:image/jpeg;base64,"):
+            source = {"type": "base64", "media_type": "image/jpeg", "data": url.split(",", 1)[1]}
         content.append({
             "type": "image",
-            "source": {"type": "url", "url": url},
+            "source": source,
         })
     content.append({"type": "text", "text": user_prompt})
 

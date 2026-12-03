@@ -232,7 +232,7 @@ async def test_serving_uses_the_same_type_map_as_upload():
 
     for ext, expected in api.AUDIO_CONTENT_TYPE.items():
         with patch.object(api, "get_s3", MagicMock(return_value=s3)):
-            resp = await api.get_frame(f"audio/abc/voice{ext}")
+            resp = await api.get_frame(f"audio/abc/voice{ext}", MagicMock(method="GET", headers={}))
         obj.read = MagicMock(side_effect=[b"x", b""])
         assert resp.media_type == expected, (
             f"{ext}: приём знает {expected}, раздача отдаёт {resp.media_type}"
@@ -250,7 +250,7 @@ async def test_frame_serves_audio_with_playable_type():
     s3 = MagicMock()
     s3.get_object = MagicMock(return_value=obj)
     with patch.object(api, "get_s3", MagicMock(return_value=s3)):
-        resp = await api.get_frame("audio/abc123/voice.webm")
+        resp = await api.get_frame("audio/abc123/voice.webm", MagicMock(method="GET", headers={}))
     assert resp.media_type == "audio/webm", (
         f"отдали {resp.media_type}: плеер такой ответ не примет"
     )

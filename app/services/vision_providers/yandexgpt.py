@@ -56,6 +56,8 @@ def _parse_key(api_key: str) -> tuple[str, str]:
 
 async def _fetch_image_bytes(url: str, timeout: float = 30.0) -> Optional[bytes]:
     """Download image from MinIO presigned URL → bytes (для base64 payload)."""
+    if url.startswith("data:image/jpeg;base64,"):
+        return base64.b64decode(url.split(",", 1)[1])
     try:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             r = await client.get(url)

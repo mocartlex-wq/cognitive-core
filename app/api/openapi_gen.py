@@ -297,7 +297,7 @@ def _build_openapi_spec(base_url: str = "https://mcp.me-ai.ru") -> dict:
                 "post": {
                     "operationId": "analyze_image",
                     "summary": "Загрузить и проанализировать картинку",
-                    "description": "Multipart upload PNG/JPG/WebP. Возвращает media_id + URL. Файл доступен публично через /api/media/frame/{key}.",
+                    "description": "Multipart upload PNG/JPG/WebP. Возвращает media_id + URL. В закрытом режиме для чтения нужны права на файл и сессия или ключ агента.",
                     "requestBody": {
                         "required": True,
                         "content": {
