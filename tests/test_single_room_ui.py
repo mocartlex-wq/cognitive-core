@@ -58,6 +58,7 @@ def test_desktop_grid_pins_both_panels_to_first_row():
     владелец на 1920×1080 видел пустую чёрную колонку вместо комнат (06.09)."""
     desktop = WEBCHAT[WEBCHAT.index("@media (min-width: 900px)"):]
     rooms = desktop[desktop.index("#vRooms{"):desktop.index("}", desktop.index("#vRooms{"))]
-    chat = desktop[desktop.index("#vChat{"):desktop.index("}", desktop.index("#vChat{"))]
+    # Ignore scoped modifiers (e.g. html.люди-сбоку #vChat). Check the base rule.
+    chat = next(line.split("}")[0] for line in desktop.splitlines() if line.strip().startswith("#vChat{"))
     assert "grid-row:1" in rooms and "grid-column:1" in rooms
     assert "grid-row:1" in chat and "grid-column:2" in chat

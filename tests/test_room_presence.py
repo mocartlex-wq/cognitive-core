@@ -145,7 +145,7 @@ class TestPresenceUI:
 
     def test_dedup_key_includes_presence(self):
         # Иначе бар не перерисуется, когда агент ожил: ключ не изменится.
-        assert "[p.agent_id,p.name,roomActivityLabel(p)]" in WEBCHAT
+        assert "[p.agent_id,p.name,roomActivityLabel(p),personNote(p.agent_id)]" in WEBCHAT
 
     def test_presence_includes_recent_activity_without_online_badge(self):
         assert "p.online===true || p.listenerReady || p.recent" in WEBCHAT
