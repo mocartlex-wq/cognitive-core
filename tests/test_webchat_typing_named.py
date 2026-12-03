@@ -19,7 +19,7 @@ def _func(name: str) -> str:
 def test_bubble_is_not_anonymous_dots():
     assert "typingEl.innerHTML='<div class=\"bubble\"><span class=\"dots\">" not in HTML
     assert "typing-who" in _func("typingBubbleHTML")
-    assert "showTyping(t)" in HTML                      # адресат берётся из отправленного текста
+    assert "showTyping(text,undefined,selected.agent?.agent_id)" in HTML
 
 
 def test_typing_bar_drives_bubble():

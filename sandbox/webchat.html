@@ -106,26 +106,41 @@
   .room-people-list{list-style:none;padding:0;margin:0}
   .room-people-inactive summary{padding:14px 10px;color:var(--mut);font-size:13px;font-weight:600;cursor:pointer}
   .room-people-inactive[hidden]{display:none}
-  .room-person{width:100%;display:flex;align-items:center;gap:12px;min-height:60px;padding:9px 10px;
-    border:0;border-bottom:1px solid var(--hair);background:transparent;color:inherit;text-align:left;font:inherit}
+  .room-people-list li{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(80px,110px);
+    grid-template-areas:"avatar name signature" "avatar status role";
+    align-items:center;gap:1px 8px;min-height:66px;padding:7px 8px;border-bottom:1px solid var(--hair)}
+  .room-people-list li>.person-avatar{grid-area:avatar;width:34px;height:34px;font-size:12px}
+  .room-person{grid-area:name;display:flex;align-items:center;gap:6px;min-width:0;padding:2px 0;
+    border:0;border-radius:4px;background:transparent;color:inherit;text-align:left;font:inherit;font-size:14px}
+  .room-person b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   button.room-person{cursor:pointer}
   button.room-person:hover,.room-people-trigger:hover{background:var(--код-фон)}
-  .room-person .person-avatar{width:38px;height:38px;font-size:13px}
-  .room-person-info{min-width:0;flex:1;overflow-wrap:anywhere}
-  .room-person-info b,.room-person-info small{display:block}
-  .room-person-info b{font-size:14px}
-  .room-person-info small{margin-top:3px;color:var(--mut);font-size:12px}
-  .room-person-info small.online{color:#3ccf89}
-  .app.light .room-person-info small.online{color:#087448}
-  .room-person-at{color:var(--mut);font-weight:600}
-  /* Комментарий владельца к участнику (03.12: «дай возможность комментарии к названиям
-     давать, для понимания», «и что бы в чате их было видно»). */
-  .room-people-list li{display:flex;align-items:center}
-  .room-people-list li>.room-person{flex:1;min-width:0}
-  .room-person-note{display:block;margin-top:2px;font-size:12px;color:var(--ink);opacity:.8;font-style:italic}
-  .room-person-edit{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:none;
-    color:var(--mut);cursor:pointer;font-size:15px}
+  .room-person-status{grid-area:status;color:var(--mut);font-size:12px;line-height:1.3}
+  .room-person-status.online{color:#3ccf89}
+  .app.light .room-person-status.online{color:#087448}
+  .room-person-at{flex:none;color:var(--mut);font-size:12px}
+  .room-person-notebox{grid-area:signature;min-width:0}
+  .room-person-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .room-person-edit{display:flex;align-items:center;justify-content:space-between;gap:4px;width:100%;height:30px;
+    padding:0 5px;border:0;border-radius:8px;background:none;color:var(--ink);cursor:pointer;font:inherit;font-size:12px}
+  .room-person-edit .pencil{color:var(--mut);font-size:15px}
   .room-person-edit:hover{background:var(--код-фон);color:var(--ink)}
+  .room-person-edit[hidden]{display:none}
+  .room-person-note-input{width:100%;height:32px;padding:0 5px;border:1px solid var(--кромка);
+    border-radius:7px;background:var(--chatbg);color:var(--ink);font:inherit;font-size:13px}
+  .room-role-settings{padding:10px 12px 12px;border-bottom:1px solid var(--кромка);margin-bottom:6px}
+  .room-role-settings label{display:grid;gap:6px;font-size:12px;font-weight:650}
+  .room-role-select{min-width:0;max-width:100%;height:34px;padding:0 6px;border:1px solid var(--кромка);border-radius:8px;
+    background:var(--chatbg);color:var(--ink);font:inherit;font-size:12px}
+  .room-role-agent{grid-area:role;height:29px;width:100%}
+  @media(max-width:350px){
+    .room-people-list li{grid-template-columns:29px minmax(0,1fr) 88px;padding-inline:4px;column-gap:5px}
+    .room-people-list li>.person-avatar{width:29px;height:29px;font-size:11px}
+  }
+  #roomRoleNote{color:var(--mut);margin:0;font-size:12px}
+  #roomRoleNote:not(:empty){margin-top:8px}
+  .room-recipient{flex:none;padding:2px 14px 5px;color:var(--mut);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+  .room-recipient[data-warning="true"]{font-weight:650;color:var(--ink)}
   .who-note{font-weight:400;color:var(--mut);font-style:italic}
   .rcp-note{opacity:.7;font-style:italic;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .room-people-trigger:focus-visible,.room-people-panel button:focus-visible,.rrow:focus-visible{
@@ -531,6 +546,75 @@
     .app{max-width:1680px;grid-template-columns:360px 1fr}
   }
 
+  .float-command{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
+    padding:0 10px;border:1px solid var(--кромка);border-radius:9px;background:var(--поле);
+    color:var(--ink);font:inherit;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer}
+  .float-command:hover{background:var(--код-фон)}
+  .float-command:focus-visible{outline:2px solid var(--sent);outline-offset:1px}
+  .float-command:disabled{opacity:.5;cursor:default}
+  .float-command svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.55}
+  .float-actions{display:none;flex:none;gap:5px}
+  #chatFloatNotice{display:none;grid-column:2;grid-row:1;align-self:stretch;flex:1;
+    place-content:center;justify-items:center;gap:12px;padding:24px;color:var(--mut);text-align:center}
+  #chatFloatNotice:not([hidden]){display:grid}
+  #chatFloatNotice strong{font-size:20px;color:var(--ink);overflow-wrap:anywhere}
+  #chatFloatNotice p{max-width:320px;margin:0;font-size:14px;line-height:1.55}
+  .chat-float #vChat,.chat-float .room-people-panel{
+    --chatbg:#121b28;--recv:#263548;--panel:#192537;--sent:#2368c9;--mut:#a2b3c9}
+  .app.light.chat-float #vChat,.app.light.chat-float .room-people-panel{
+    --chatbg:#f4f7fc;--recv:#e5edf8;--panel:#fbfcff;--sent:#215cb3;--mut:#516480}
+  .chat-float #vChat{background:var(--chatbg)}
+  .chat-float .chat-head #toRooms,.chat-float #roomInfo,.chat-float #openChatFloat,
+  .chat-float .chat-head .ava{display:none}
+  .chat-float .float-actions{display:flex}
+  .chat-float .chat-head{gap:7px;padding:8px 10px;border-bottom:1px solid var(--кромка)}
+  .chat-float .chat-head .ttl b{font-size:15px}
+  .chat-float .room-people-trigger{min-height:34px;padding:3px 6px;max-width:34%}
+  .chat-float .people-stack .person-avatar:nth-child(n+3){display:none}
+  .chat-float .room-people-trigger .people-trigger-copy small{display:none}
+  .chat-float .people-stack:not(:empty) + .people-trigger-copy{display:none}
+  .chat-float .float-command{padding:0 7px;min-height:32px}
+  .chat-float .float-mode{color:#92bafa}
+  .chat-head .float-mode[hidden]{display:none}
+  .app.light .float-mode{color:#315d9b}
+  .chat-float #log{padding:8px 12px 7px;overflow-x:hidden}
+  .chat-float #log,.chat-float #box{scrollbar-width:thin;scrollbar-color:var(--mut) transparent}
+  .chat-float .who{margin-top:8px}
+  .chat-float .bubble{font-size:14px;min-width:0;max-width:calc(100% - 32px);padding:7px 10px}
+  .chat-float .msg-actions{display:grid;grid-template-columns:repeat(2,24px);gap:3px}
+  .chat-float .msg-act{width:24px;height:24px;padding:0;font-size:0}
+  .chat-float .msg-act::first-letter{font-size:13px}
+  .chat-float .composer{padding:7px 8px;gap:5px}
+  .chat-float #box{min-width:0}
+  .chat-float .rcp-bar,.chat-float .att-bar{padding-inline:8px}
+  .chat-float .att-bar{padding-top:5px;gap:5px}
+  .chat-float .att-chip{padding:3px 22px 3px 4px;max-width:164px;border-radius:8px}
+  .chat-float .att-chip img,.chat-float .att-chip .ic{width:24px;height:24px;border-radius:5px;font-size:13px}
+  .chat-float .att-chip .nm{font-size:11px}
+  .chat-float .att-chip .sz{display:none}
+  .chat-float .att-chip .x{width:16px;height:16px}
+  .composer-note{padding:6px 12px;color:var(--ink);background:var(--panel);font-size:12px}
+  .composer-note:empty{display:none}
+  .app.chat-native{height:100dvh;width:100%;max-width:none;display:flex;border:0}
+  .app.chat-native > .view{min-height:0;flex:1}
+  .app.chat-compact #vChat{position:fixed;inset:auto 16px 16px auto;z-index:50;
+    width:min(390px,calc(100vw - 32px));height:min(560px,calc(100dvh - 32px));
+    display:flex;background:var(--chatbg);border:1px solid var(--кромка);
+    border-radius:14px;overflow:hidden;box-shadow:0 18px 65px rgb(0 0 0 / .34)}
+  .chat-float.chat-collapsed #vChat>:not(.vhead){display:none}
+  .app.chat-compact.chat-collapsed #vChat{height:auto}
+  @media (max-width: 850px){
+    .chat-float-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  }
+  @media (max-width: 899px){
+    .app.chat-compact #vChat{bottom:calc(62px + env(safe-area-inset-bottom,0px));
+      height:min(560px,calc(100dvh - 82px))}
+  }
+  @media (max-width: 295px){
+    .chat-float .float-mode,.chat-float .room-people-trigger{display:none}
+  }
+  html.в-рамке #openChatFloat{display:none}
+
   /* Убираем плавающий ассистент-виджет — приложение само по себе чат */
   #cogasst-fab,#cogasst-panel{display:none!important}
 </style>
@@ -546,22 +630,31 @@
       <button class="back" id="toRooms" title="К комнатам">‹</button>
       <div class="peer">
         <div class="ava" id="chatAva">🧠</div>
-        <div class="ttl"><b id="chatName">Чат</b><small id="roomPeopleCount"></small><small id="chatStatus"></small></div>
+        <div class="ttl"><b id="chatName">Чат</b><small id="roomPeopleCount"></small><small id="chatStatus"></small><small class="float-mode" id="chatFloatMode" hidden></small></div>
       </div>
       <button class="room-people-trigger" id="roomPeople" type="button" aria-haspopup="dialog"
         aria-controls="roomPeoplePanel" aria-expanded="false" hidden>
         <span class="people-stack" id="roomPeopleStack" aria-hidden="true"></span>
         <span class="people-trigger-copy"><strong>Участники</strong><small id="roomOnline"></small></span>
       </button>
+      <button class="float-command" id="openChatFloat" type="button" title="Поверх окон" aria-label="Поверх окон" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="12" rx="2"/><path d="M10 9h7.5m-7.5 0v6.5"/></svg>
+        <span class="chat-float-label">Поверх окон</span>
+      </button>
+      <div class="float-actions">
+        <button class="float-command" id="collapseChatFloat" type="button" aria-expanded="true">Свернуть</button>
+        <button class="float-command" id="returnChatFloat" type="button">Вернуть</button>
+      </div>
       <button class="hbtn" id="roomInfo" title="Настройки комнаты" type="button">⋯</button>
     </header>
     <div id="log"><div class="empty">Загрузка…</div></div>
     <!-- Чипы «кому писать» — по одному на участника-агента (перенесено из room.html) -->
     <div class="rcp-bar" id="rcpBar" hidden></div>
-    <!-- Превью вложений до отправки: маркер (media:id) в поле ввода не показывает,
-         ЧТО прикреплено, и убрать его можно было только правкой текста. -->
+    <!-- Превью вложений до отправки. Маркеры формируются только для запроса. -->
     <div class="att-bar" id="attBar" hidden></div>
     <div class="reply-bar" id="replyBar" hidden></div>
+    <div class="room-recipient" id="roomRecipient" aria-live="polite" hidden></div>
+    <div class="composer-note" id="composerNote" role="status"></div>
     <div class="composer">
       <input type="file" id="filePicker" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods,.zip" hidden>
       <div class="composer-field">
@@ -572,6 +665,12 @@
       </div>
     </div>
   </section>
+  <div id="chatFloatNotice" hidden>
+    <strong id="chatFloatRoom"></strong>
+    <p id="chatFloatNoticeText">Чат открыт поверх окон</p>
+    <p id="chatFloatHint" hidden>Можно свернуть браузер или перейти на другую вкладку. Закрытие вкладки закроет плавающее окно.</p>
+    <button class="float-command" id="returnChatFromTab" type="button">Вернуть чат</button>
+  </div>
 
   <!-- КОМНАТЫ -->
   <section class="view" id="vRooms">
@@ -598,6 +697,12 @@
       <form method="dialog"><button type="submit" aria-label="Закрыть список участников" autofocus>×</button></form>
     </header>
     <div class="room-people-scroll">
+      <div class="room-role-settings" id="roomRoleSettings" hidden>
+        <label>Основной агент
+          <select class="room-role-select" id="roomPrincipal"><option value="">Без основного</option></select>
+        </label>
+        <p id="roomRoleNote" role="status"></p>
+      </div>
       <ul class="room-people-list" id="roomPeopleList"></ul>
       <details class="room-people-inactive" id="roomPeopleInactive" hidden>
         <summary id="roomInactiveSummary"></summary>
@@ -656,9 +761,22 @@ function уйтиНаВход(){
   });
 }
 const app = document.getElementById('app');
+const roomView = document.getElementById('vChat');
 const log = document.getElementById('log');
 const box = document.getElementById('box');
 const send = document.getElementById('send');
+const roomTitle = document.getElementById('chatName');
+const recipientBar = document.getElementById('rcpBar');
+const attachmentBar = document.getElementById('attBar');
+const composerNote = document.getElementById('composerNote');
+const openFloatButton = document.getElementById('openChatFloat');
+const floatNotice = document.getElementById('chatFloatNotice');
+const floatRoom = document.getElementById('chatFloatRoom');
+const floatHint = document.getElementById('chatFloatHint');
+const floatNoticeText = document.getElementById('chatFloatNoticeText');
+const floatMode = document.getElementById('chatFloatMode');
+const collapseFloatButton = document.getElementById('collapseChatFloat');
+let floatWindow=null, floatApp=null, floatSize=null, floatPending=false, floatGeneration=0;
 let roomId = null, rooms = [], supportRoomId = null, roomKey = null, liveGen = 0;
 const seen = new Set();
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
@@ -690,17 +808,14 @@ function setPersonNote(id, text){
   try{ localStorage.setItem(NOTES_KEY, JSON.stringify(all)); }catch(e){}
   return t;
 }
-function editPersonNote(id, name){
-  const n=prompt('Комментарий к «'+name+'» — для понимания, виден только вам.\nПустая строка — убрать.', personNote(id));
-  if(n===null) return;
-  const t=setPersonNote(id, n);
+function updatePersonNoteLabels(id, t){
   log.querySelectorAll('.who').forEach(w=>{ if(w.dataset.id!==id) return;
     let el=w.querySelector('.who-note');
     if(!t){ if(el) el.remove(); return; }
     if(!el){ el=document.createElement('span'); el.className='who-note'; w.appendChild(el); }
     el.textContent='— '+t;
   });
-  rcpKey=''; panelMarkup=''; if(roomDetail) updateRoomPeople(roomDetail);
+  rcpKey='';
 }
 function avatar(id, name){
   const initialsText=name.match(/[\p{L}\p{N}]+/gu)||[];
@@ -730,7 +845,7 @@ const REPLY_KINDS=[
 ];
 const kindOf=k=>REPLY_KINDS.find(x=>x.k===k)||REPLY_KINDS[0];
 // Первая строка сообщения: «↩ Поправка → Kimi · 12:36: «Солнце» (msg:<id>)»
-const RE_REPLY=/^↩ (Ответ|Мнение|Поправка|Уточнение) → ([^\n]+?) · (\d{1,2}:\d{2}): «([^\n]*)» \(msg:([0-9a-f-]{8,})\)[ \t]*\r?\n?/;
+const RE_REPLY=/^(?:@[\p{L}\p{N}_.:-]+[ \t]+)?↩ (Ответ|Мнение|Поправка|Уточнение) → ([^\n]+?) · (\d{1,2}:\d{2}): «([^\n]*)» \(msg:([0-9a-f-]{8,})\)[ \t]*\r?\n?/u;
 function replySnippet(text){
   return String(text||'').replace(RE_REPLY,'').replace(/\s*\((?:media|msg):[a-f0-9-]{6,}\)/g,'')
     .replace(/\s*@dsdsd\b/gi,'').replace(/[«»]/g,'"').replace(/\s+/g,' ').trim().slice(0,90);
@@ -763,9 +878,10 @@ function renderReplyText(s){
     `<button type="button" class="choice" data-choice="${H((i+1)+'. '+o)}">${i+1}. ${H(o)}</button>`).join('')+'</div>' : '';
   const m=RE_REPLY.exec(body);
   if(!m) return renderText(body)+choices;
+  const addressed=m[0].startsWith('@')?m[0].slice(0,m[0].indexOf('↩')):'';
   const kd=kindOf(m[1]);
   return `<button type="button" class="reply-quote" data-goto="${H(m[5])}" style="--kind:${kd.color}" title="Показать исходное сообщение">`+
-    `<b>${H(m[1])} → ${H(m[2])} · ${H(m[3])}</b><span>${H(m[4])}</span></button>`+renderText(body.slice(m[0].length))+choices;
+    `<b>${H(m[1])} → ${H(m[2])} · ${H(m[3])}</b><span>${H(m[4])}</span></button>`+renderText(addressed+body.slice(m[0].length))+choices;
 }
 function renderText(s){
   let t = H((s||'').replace(/\s*@dsdsd\b/gi,''));
@@ -902,8 +1018,9 @@ function fmtShort(iso){
 /* ─── Навигация по вкладкам ─── */
 const views = ['vChat','vRooms','vProfile'];
 function go(id){
+  if(id!=='vChat') restoreChatFloat(false);
   if(id!=='vChat' && roomPeoplePanel.open) roomPeoplePanel.close();
-  views.forEach(v=>document.getElementById(v).classList.toggle('active', v===id));
+  views.forEach(v=>(v==='vChat'?roomView:document.getElementById(v)).classList.toggle('active', v===id));
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.getAttribute('data-v')===id));
   if(id==='vChat' && roomId) log.scrollTop=log.scrollHeight;
 }
@@ -992,15 +1109,22 @@ async function autoOpen(){
   await openRoom(first.id,first.name);
 }
 function setRoom(id,name){
+  if(id!==roomId){
+    restoreChatFloat(false);
+    switchRoomDraft(id);
+  }
   liveGen++;
   hideTyping();
   updateTypingBar([]);
   roomKey=null;
   roomId=id;
-  document.getElementById('chatName').textContent=name||'Чат';
+  updateComposer();
+  roomTitle.textContent=name||'Чат';
+  openFloatButton.disabled=false;
   document.getElementById('chatAva').textContent=initials(name);
   chatStatus.textContent='';
-  if(roomPeoplePanel.open) roomPeoplePanel.close();
+  closeRoomPeople();
+  roomRoleNote.textContent='';
   updateRoomPeople(null);
   roomPeopleInactive.open=false;
   renderRoomList();
@@ -1119,7 +1243,7 @@ function render(m){
 // полностью» ради полутора абзацев. На узком экране потолок выше: 480
 // точек — это те же ~900 знаков, то есть равный объём, а не равная высота.
 function потолокСвёртки(){
-  return (typeof window !== 'undefined' && window.innerWidth >= 900) ? 290 : 480;
+  return log.ownerDocument.defaultView?.innerWidth >= 900 ? 290 : 480;
 }
 // Гистерезис: сворачивать только заметное превышение. Пузырь на 300 точек
 // при потолке 290 прятал полторы строки и взамен подставлял кнопку — чистый
@@ -1162,12 +1286,14 @@ function свернутьДлинное(row, текст){
 // при сужении) намеренно не делаем: человек уже читает раскрытый текст, и
 // схлопнуть его под руками — хуже, чем оставить длинным.
 let таймерШирины=null, прежняяШирина=window.innerWidth;
-window.addEventListener('resize', ()=>{
-  if(window.innerWidth === прежняяШирина) return;   // мобильная клавиатура меняет высоту, не ширину
-  прежняяШирина = window.innerWidth;
+function приИзмененииШирины(){
+  const width=log.ownerDocument.defaultView?.innerWidth;
+  if(width === прежняяШирина) return;   // мобильная клавиатура меняет высоту, не ширину
+  прежняяШирина = width;
   clearTimeout(таймерШирины);
   таймерШирины = setTimeout(пересчитатьСвёртку, 300);
-});
+}
+window.addEventListener('resize', приИзмененииШирины);
 function пересчитатьСвёртку(){
   const потолок = потолокСвёртки() + ЗАПАС_СВЁРТКИ;
   log.querySelectorAll('.bubble.свёрнут').forEach(пузырь=>{
@@ -1235,6 +1361,13 @@ function humanSince(iso, now){
 }
 const roomPeopleButton=document.getElementById('roomPeople');
 const roomPeoplePanel=document.getElementById('roomPeoplePanel');
+const roomRoleSettings=document.getElementById('roomRoleSettings');
+const roomPrincipal=document.getElementById('roomPrincipal');
+const roomRoleNote=document.getElementById('roomRoleNote');
+const roomRecipient=document.getElementById('roomRecipient');
+const workRoles={member:'Участник',executor:'Исполнитель',reviewer:'Рецензент'};
+const pendingRoleRooms=new Set();
+let personNoteEditor=null;
 const roomPeopleList=document.getElementById('roomPeopleList');
 const peopleStack=document.getElementById('roomPeopleStack');
 const onlineText=document.getElementById('roomOnline');
@@ -1247,7 +1380,9 @@ const peoplePlural=new Intl.PluralRules('ru');
 const roomActivityWindowMs=5*60*1000;
 const roomListenerWindowMs=180*1000;
 const roomListenerIds=new Set(['qwen','deepseek']);
-let roomDetail=null, panelMarkup='', listenerTimer=null;
+const roomMentionAliases=new Map([['codex','codex-desktop'],['gpt','codex-desktop'],
+  ['kimi','kimi-code'],['кими','kimi-code']]);
+let roomDetail=null, roomMembers=[], panelMarkup='', inactiveMarkup='', listenerTimer=null;
 function mentionToken(id){
   // Use the member's ID so duplicate labels cannot address someone else.
   return /^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$/u.test(id) && !isMe(id) ? id : '';
@@ -1262,12 +1397,15 @@ function updateRoomPeople(detail,failed=false){
   peopleCount.textContent=enabled && detail===null
     ? (failed?'Состав недоступен':'Загрузка участников…') : '';
   if(!enabled || detail===null){
-    if(roomPeoplePanel.open) roomPeoplePanel.close();
-    panelMarkup='';
+    if(!enabled) closeRoomPeople();
+    panelMarkup=inactiveMarkup='';
+    roomMembers=[];
+    roomRoleSettings.hidden=true;
     roomPeopleList.replaceChildren();
     inactiveList.replaceChildren();
     roomPeopleInactive.hidden=true;
     renderRecipients([]);
+    updateComposer();
     return;
   }
   const recent=new Map(), now=Date.now();
@@ -1287,6 +1425,16 @@ function updateRoomPeople(detail,failed=false){
       return {...p,name:personName(p.agent_id,p.display_name),recent:recent.get(p.agent_id)?.iso,
         listenerAt,listenerUntil,listenerReady:listenerUntil>now};
     });
+  roomMembers=members.filter(p=>mentionToken(p.agent_id) && !p.agent_id.startsWith('owner:'));
+  roomRoleSettings.hidden=false;
+  const selectedPrincipal=detail.conductor_agent_id || '';
+  const principalOptions='<option value="">Без основного</option>'+roomMembers.map(p=>
+    '<option value="'+H(p.agent_id)+'">'+H(p.name)+'</option>').join('');
+  if(roomPrincipal.dataset.options!==principalOptions){
+    roomPrincipal.innerHTML=principalOptions;
+    roomPrincipal.dataset.options=principalOptions;
+  }
+  if(!pendingRoleRooms.has(roomId)) roomPrincipal.value=selectedPrincipal;
   const listenerExpirations=members.map(p=>p.listenerUntil).filter(until=>until>now);
   if(listenerExpirations.length){
     listenerTimer=setTimeout(()=>updateRoomPeople(detail),Math.min(...listenerExpirations)-now);
@@ -1298,7 +1446,7 @@ function updateRoomPeople(detail,failed=false){
   const count=members.length+1;
   const noun={one:'участник',few:'участника',many:'участников',other:'участников'}[peoplePlural.select(count)];
   peopleCount.textContent=count+' '+noun+' · включая вас';
-  const roomName=document.getElementById('chatName').textContent;
+  const roomName=roomTitle.textContent;
   peopleSummary.textContent=roomName+' · '+count+' '+noun;
   const labels=active.map(p=>p.name).join(', ');
   onlineText.textContent=active.length ? labels : 'Нет активных агентов';
@@ -1307,31 +1455,46 @@ function updateRoomPeople(detail,failed=false){
   peopleStack.innerHTML=active.slice(0,3).map(p=>avatar(p.agent_id,p.name)).join('');
   const person=(name,status,visual,id='',live=false,seenAt=null,noteId='')=>{
     const token=mentionToken(id);
+    const member=roomMembers.find(p=>p.agent_id===noteId);
+    const currentRole=Object.hasOwn(workRoles,member?.role) ? member.role : 'member';
+    const principalBadge=member && member.agent_id===selectedPrincipal ? ' · Основной' : '';
+    const roles=member ? '<select class="room-role-select room-role-agent" data-role-agent="'+H(member.agent_id)+
+      '" aria-label="Роль: '+H(name)+'">'+Object.entries(workRoles).map(([role,label])=>
+      '<option value="'+role+'"'+(role===currentRole?' selected':'')+'>'+label+'</option>').join('')+'</select>' : '';
     const note=noteId ? personNote(noteId) : '';
-    const edit=noteId ? `<button type="button" class="room-person-edit" data-note="${H(noteId)}" data-name="${H(name)}" title="${note?'Изменить комментарий':'Добавить комментарий'}" aria-label="Комментарий к ${H(name)}">✎</button>` : '';
-    const inner=visual+`<span class="room-person-info"><b>${H(name)}</b>${note?`<span class="room-person-note">${H(note)}</span>`:''}<small${live?' class="online"':''}${
+    const edit=noteId ? `<span class="room-person-notebox"><button type="button" class="room-person-edit" data-note="${H(noteId)}" data-name="${H(name)}" title="${H(note||'Добавить подпись')}" aria-label="Подпись к ${H(name)}">${note?`<span class="room-person-note">${H(note)}</span>`:''}<span class="pencil" aria-hidden="true">✎</span></button></span>` : '';
+    const statusText=`<small class="room-person-status${live?' online':''}"${
       seenAt && Number.isFinite(Date.parse(seenAt)) ? ' title="'+H(new Date(seenAt).toLocaleString('ru-RU'))+'"' : ''
-    }>${H(status)}</small></span>`;
-    return token
-      ? `<li><button type="button" class="room-person" data-token="${H(token)}" aria-label="Упомянуть ${H(name)}. ${H(status)}">${inner}<span class="room-person-at" aria-hidden="true">@</span></button>${edit}</li>`
-      : `<li><div class="room-person">${inner}</div>${edit}</li>`;
+    }>${H(status+principalBadge)}</small>`;
+    const title=`<b title="${H(name)}">${H(name)}</b>`;
+    const nameCell=token
+      ? `<button type="button" class="room-person" data-token="${H(token)}" aria-label="Упомянуть ${H(name)}. ${H(status)}">${title}<span class="room-person-at" aria-hidden="true">@</span></button>`
+      : `<div class="room-person">${title}</div>`;
+    return `<li>${visual}${nameCell}${edit}${statusText}${roles}</li>`;
   };
   const markup=person('Вы','Владелец комнаты',avatar('owner',ownerName))
     +active.map(p=>person(p.name,roomActivityLabel(p),avatar(p.agent_id,p.name),
       p.agent_id,p.online===true || p.listenerReady,
       p.listenerReady ? p.listenerAt : p.recent||p.last_seen,p.agent_id)).join('');
-  if(markup!==panelMarkup){
-    const focused=roomPeopleList.contains(document.activeElement) && document.activeElement.dataset.token;
-    roomPeopleList.innerHTML=markup;
-    panelMarkup=markup;
-    if(focused) ([...roomPeopleList.querySelectorAll('button')].find(el=>el.dataset.token===focused) ||
-      roomPeoplePanel.querySelector('button[autofocus]')).focus();
-  }
   roomPeopleInactive.hidden=!offline.length;
   inactiveSummary.textContent='Не на связи · '+offline.length;
-  inactiveList.innerHTML=offline.map(p=>person(p.name,p.listenerAt
+  const nextInactive=offline.map(p=>person(p.name,p.listenerAt
     ? 'Обработчик: '+humanSince(p.listenerAt) : humanSince(p.last_seen),
-    avatar(p.agent_id,p.name),'',false,p.listenerAt||p.last_seen,p.agent_id)).join('');
+    avatar(p.agent_id,p.name),p.role==='executor'||p.role==='reviewer'?p.agent_id:'',false,p.listenerAt||p.last_seen,p.agent_id)).join('');
+  if(!pendingRoleRooms.has(roomId) && !personNoteEditor){
+    if(markup!==panelMarkup) { replacePeople(roomPeopleList,markup); panelMarkup=markup; }
+    if(nextInactive!==inactiveMarkup) { replacePeople(inactiveList,nextInactive); inactiveMarkup=nextInactive; }
+  }
+  updateComposer();
+}
+function replacePeople(list,markup){
+  const focused=list.ownerDocument.activeElement;
+  const focusKey=list.contains(focused) && (focused.dataset.token || focused.dataset.roleAgent || focused.dataset.note);
+  const focusSelector=focused?.hasAttribute('data-role-agent') ? 'select[data-role-agent]' :
+    focused?.hasAttribute('data-note') ? 'button[data-note]' : 'button[data-token]';
+  list.innerHTML=markup;
+  if(focusKey) ([...list.querySelectorAll(focusSelector)].find(el=>[el.dataset.token,el.dataset.roleAgent,el.dataset.note].includes(focusKey)) ||
+    roomPeoplePanel.querySelector('button[autofocus]')).focus();
 }
 function roomActivityLabel(p){
   if(p.listenerReady) return 'Принимает вопросы';
@@ -1340,28 +1503,105 @@ function roomActivityLabel(p){
 }
 roomPeopleButton.addEventListener('click',()=>{
   if(roomDetail===null) return;
-  if(matchMedia('(min-width:1280px)').matches){
-    roomPeoplePanel.show(); document.documentElement.classList.add('люди-сбоку');
+  const ownerDocument=roomPeoplePanel.ownerDocument;
+  if(ownerDocument.defaultView.matchMedia('(min-width:1280px)').matches){
+    roomPeoplePanel.show(); ownerDocument.documentElement.classList.add('люди-сбоку');
   }else roomPeoplePanel.showModal();
   roomPeopleButton.setAttribute('aria-expanded','true');
 });
 roomPeoplePanel.addEventListener('close',()=>{
-  roomPeopleButton.setAttribute('aria-expanded','false');
-  document.documentElement.classList.remove('люди-сбоку');
+  if(!roomPeoplePanel.open){
+    finishPersonNote(false,false);
+    clearPeopleSidebar();
+  }
 });
+function clearPeopleSidebar(){
+  roomPeopleButton.setAttribute('aria-expanded','false');
+  roomPeoplePanel.ownerDocument.documentElement.classList.remove('люди-сбоку');
+}
+function closeRoomPeople(){
+  finishPersonNote(false,false);
+  if(roomPeoplePanel.open) roomPeoplePanel.close();
+  clearPeopleSidebar();
+}
+function beginPersonNote(button){
+  if(personNoteEditor) { personNoteEditor.input.focus(); return; }
+  const {note:id,name}=button.dataset;
+  const input=button.ownerDocument.createElement('input');
+  input.type='text';
+  input.className='room-person-note-input';
+  input.setAttribute('aria-label','Введите подпись к '+name);
+  input.maxLength=80;
+  input.value=personNote(id);
+  personNoteEditor={id,input,button};
+  button.hidden=true;
+  button.after(input);
+  input.addEventListener('keydown',event=>{
+    if(event.isComposing || (event.key!=='Enter' && event.key!=='Escape')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finishPersonNote(event.key==='Enter',true);
+  });
+  input.focus();
+  input.select();
+}
+function finishPersonNote(save, focus){
+  if(!personNoteEditor) return;
+  const {id,input,button}=personNoteEditor;
+  personNoteEditor=null;
+  input.remove();
+  button.hidden=false;
+  if(focus) button.focus();
+  if(save) updatePersonNoteLabels(id,setPersonNote(id,input.value));
+  if(roomDetail) updateRoomPeople(roomDetail);
+}
 roomPeoplePanel.addEventListener('click',event=>{ if(event.target===roomPeoplePanel) roomPeoplePanel.close(); });
 roomPeoplePanel.addEventListener('click',event=>{
   const b=event.target.closest('button[data-note]');
-  if(b){ event.stopPropagation(); editPersonNote(b.dataset.note, b.dataset.name||b.dataset.note); }
+  if(b) beginPersonNote(b);
 });
-roomPeopleList.addEventListener('click',event=>{
+roomPeoplePanel.addEventListener('click',event=>{
   const button=event.target.closest('button[data-token]');
   if(!button) return;
-  roomPeoplePanel.close();
+  closeRoomPeople();
   insertMention(button.dataset.token);
 });
+roomPeoplePanel.addEventListener('change',async event=>{
+  const field=event.target;
+  const principal=field===roomPrincipal;
+  const agentId=field.dataset.roleAgent;
+  const current=roomId;
+  if((!principal && !agentId) || !roomDetail || pendingRoleRooms.has(current)) return;
+  const oldValue=principal ? roomDetail.conductor_agent_id||'' : roomMembers.find(p=>p.agent_id===agentId)?.role||'member';
+  const path=principal?'/conductor':'/participants/'+encodeURIComponent(agentId)+'/role';
+  const body=principal?{agent_id:field.value||null}:{role:field.value};
+  pendingRoleRooms.add(current);
+  roomPeoplePanel.querySelectorAll('select').forEach(el=>{el.disabled=true;});
+  roomRoleNote.textContent='Сохраняем…';
+  try{
+    const r=await fetch('/user/rooms/'+current+path,{...J,method:principal?'POST':'PATCH',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok) throw new Error('role update failed');
+    const saved=await r.json();
+    if(roomId===current && roomDetail){
+      if(principal) roomDetail.conductor_agent_id=saved.conductor_agent_id;
+      else {
+        const participant=roomDetail.participants.find(p=>p.agent_id===agentId);
+        if(participant) participant.role=saved.role;
+      }
+      roomRoleNote.textContent='Роли сохранены.';
+    }
+  }catch(e){
+    field.value=oldValue;
+    if(roomId===current) roomRoleNote.textContent='Не удалось сохранить роль.';
+  }finally{
+    pendingRoleRooms.delete(current);
+    if(roomId===current && roomDetail) updateRoomPeople(roomDetail);
+    if(!pendingRoleRooms.has(roomId)) roomPeoplePanel.querySelectorAll('select').forEach(el=>{el.disabled=false;});
+  }
+});
 function renderRecipients(parts){
-  const bar=document.getElementById('rcpBar');
+  const bar=recipientBar;
   const agents=(parts||[]).filter(p=>p&&p.agent_id&&mentionToken(p.agent_id));
   const key=JSON.stringify(agents.map(p=>[p.agent_id,p.name,roomActivityLabel(p),personNote(p.agent_id)]));
   if(key===rcpKey) return; rcpKey=key;
@@ -1379,9 +1619,36 @@ function renderRecipients(parts){
 function insertMention(token){
   const m='@'+token+' ';
   const cur=box.value;
-  if(!cur.startsWith(m)) box.value=m+cur;
+  const leading=/^@([\p{L}\p{N}_.:-]+)[ \t]+/u.exec(cur);
+  if(!cur.startsWith(m)) box.value=m+(leading && findMember(leading[1]) ? cur.slice(leading[0].length) : cur);
   box.dispatchEvent(new Event('input',{bubbles:true})); box.focus();
   box.setSelectionRange(box.value.length,box.value.length);
+}
+function findMember(token){
+  if(!token) return null;
+  const id=token.toLowerCase();
+  const trimmed=id.replace(/[.:-]+$/,'');
+  const exact=roomMembers.find(p=>p.agent_id.toLowerCase()===id) ||
+    roomMembers.find(p=>p.agent_id.toLowerCase()===trimmed);
+  if(exact) return exact;
+  const alias=roomMentionAliases.get(trimmed);
+  const matches=roomMembers.filter(p=>p.agent_id===alias || p.name.toLowerCase()===trimmed);
+  return matches.length===1 ? matches[0] : null;
+}
+function roomDestination(text){
+  if(!roomId || roomId===supportRoomId) return {agent:null};
+  if(!roomDetail) return {error:'Состав комнаты недоступен. Черновик сохранён.'};
+  const mentions=[...text.matchAll(/(?:^|\s)@([\p{L}\p{N}_.:-]+)/gu)].map(match=>match[1]);
+  const agents=mentions.map(findMember);
+  const unknown=agents.indexOf(null);
+  if(unknown!==-1) return {error:'Нет участника @'+mentions[unknown]+' в этой комнате.'};
+  if(new Set(agents).size>1) return {error:'Выберите одного адресата.'};
+  if(agents.length) return {agent:agents[0], reason:'упоминание'};
+  const replyAgent=replyTo?.kind!=='Мнение' ? findMember(replyTo?.authorId) : null;
+  if(replyAgent) return {agent:replyAgent,reason:'ответ'};
+  const principal=findMember(roomDetail.conductor_agent_id);
+  if(principal) return {agent:principal,reason:'основной'};
+  return {agent:null};
 }
 function paint(d, reset){
   if(d && d.api_key) roomKey=d.api_key;   // ключ комнаты для live-подписки
@@ -1430,9 +1697,9 @@ function renderTypingBubble(){
   if(!typingTmr) typingTmr=setTimeout(()=>{ typingTmr=null;
     if(waitingSince && Date.now()-waitingSince>WAIT_SHOW_MS) hideTyping(); else renderTypingBubble(); }, 15000);
 }
-function showTyping(sentText, mode){
+function showTyping(sentText, mode, targetAgent){
   hideTyping();
-  if(mode!=='typing'){ waitingFor=mentionsOf(sentText); waitingSince=Date.now(); }
+  if(mode!=='typing'){ waitingFor=targetAgent ? [targetAgent] : mentionsOf(sentText); waitingSince=Date.now(); }
   typingEl=document.createElement('div'); typingEl.className='row them typing';
   typingEl.dataset.mode=mode||'sent';
   log.appendChild(typingEl); renderTypingBubble(); log.scrollTop=log.scrollHeight;
@@ -1487,12 +1754,12 @@ function startReply(row, kind){
   const t=row.querySelector('time.время');
   replyTo={kind, id:row.dataset.id, author:row.dataset.author||'Участник', authorId:row.dataset.authorId||'',
     time:t ? t.textContent : '', snippet:replySnippet(row.dataset.raw||row.querySelector('.bubble')?.innerText||'')};
-  renderReplyBar(); box.focus();
+  renderReplyBar(); updateComposer(); box.focus();
 }
 replyBar.addEventListener('click',e=>{
   const k=e.target.closest('.reply-kind');
-  if(k && replyTo){ replyTo.kind=k.dataset.kind; renderReplyBar(); box.focus(); return; }
-  if(e.target.closest('.reply-x')){ replyTo=null; renderReplyBar(); box.focus(); }
+  if(k && replyTo){ replyTo.kind=k.dataset.kind; renderReplyBar(); updateComposer(); box.focus(); return; }
+  if(e.target.closest('.reply-x')){ replyTo=null; renderReplyBar(); updateComposer(); box.focus(); }
 });
 log.addEventListener('click',e=>{
   const act=e.target.closest('.msg-act');
@@ -1507,21 +1774,44 @@ log.addEventListener('click',e=>{
 });
 function withReply(t){
   if(!replyTo || roomId===supportRoomId) return t;
-  // Ответ, поправка и уточнение будят автора-агента: без @ мост его не позовёт.
-  // «Мнение» — автора не зовём: владелец сам выбирает, чьё мнение нужно.
-  if(replyTo.authorId && replyTo.kind!=='Мнение' && !/(^|\s)@[\p{L}\p{N}_]/u.test(t)) t='@'+replyTo.authorId+' '+t;
   return replyPrefix(replyTo)+t;
 }
 async function submit(){
-  let t=box.value.trim(); if(!t||!roomId) return;
-  t=withReply(t); replyTo=null; renderReplyBar();
-  box.value=''; autosize(); send.disabled=true;
+  const target=roomId;
+  const draft=readDraft(target);
+  const t=[draft.text.trim(),...draft.attachments.map(a=>`${a.emoji} ${a.name} (media:${a.mid})`)]
+    .filter(Boolean).join('\n');
+  if(!t || !target || sendingRooms.has(target) || pendingUploads.has(target)) return;
+  const selected=roomDestination(draft.text);
+  if(selected.error) return;
+  const text=withReply(t);
+  sendingRooms.add(target);
+  composerNote.textContent='';
+  writeDraft(target,{text:'',attachments:[],reply:null});
   // В ветке техподдержки добавляем скрытый @dsdsd — сообщение уходит мне в inbox с уведомлением.
-  const out = (roomId===supportRoomId) ? (t+' @dsdsd') : t;
-  try{ await fetch(`/user/rooms/${roomId}/post`,{...J,method:'POST',
-    headers:{'Content-Type':'application/json'},body:JSON.stringify({text:out})}); }catch(e){}
-  clearAtt();   // отправлено — превью больше не про это сообщение
-  await refresh(false); showTyping(t); setTimeout(()=>refresh(false),800);
+  const out = (target===supportRoomId) ? (text+' @dsdsd') : text;
+  const body=target===supportRoomId ? {text:out} : {text:out,target_agent_id:selected.agent?.agent_id||null};
+  try{
+    const response=await fetch(`/user/rooms/${target}/post`,{...J,method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!response.ok) throw new Error('post failed');
+    clearAtt(draft.attachments);
+    if(roomId===target){
+      await refresh(false);
+      if(roomId===target){
+        if(selected.agent || target===supportRoomId) showTyping(text,undefined,selected.agent?.agent_id);
+        setTimeout(()=>{ if(roomId===target) refresh(false); },800);
+      }
+    }
+  }catch(e){
+    const current=readDraft(target);
+    writeDraft(target,{text:[draft.text,current.text].filter(Boolean).join('\n'),
+      attachments:[...draft.attachments,...current.attachments],reply:current.reply||draft.reply});
+    if(roomId===target) composerNote.textContent='Отправку не удалось подтвердить. Черновик сохранён.';
+  }finally{
+    sendingRooms.delete(target);
+    updateComposer();
+  }
 }
 
 /* ─── Прикрепления ─── */
@@ -1545,12 +1835,42 @@ function capMbFor(file, emoji){
   return MAX_DOC_MB;
 }
 let pendingAtt=[];   // {mid,name,emoji,size,url}
+const roomDrafts=new Map(), sendingRooms=new Set(), pendingUploads=new Map();
+function readDraft(id){
+  return id===roomId ? {text:box.value,attachments:pendingAtt,reply:replyTo} :
+    roomDrafts.get(id)||{text:'',attachments:[],reply:null};
+}
+function writeDraft(id,draft){
+  if(id===roomId){
+    box.value=draft.text;
+    pendingAtt=draft.attachments;
+    replyTo=draft.reply;
+    renderReplyBar();
+    renderAtt();
+    updateComposer();
+  }else if(draft.text || draft.attachments.length || draft.reply){
+    roomDrafts.set(id,draft);
+  }else{
+    roomDrafts.delete(id);
+  }
+}
+function switchRoomDraft(id){
+  if(roomId && (box.value || pendingAtt.length || replyTo)) roomDrafts.set(roomId,readDraft(roomId));
+  const next=readDraft(id);
+  roomDrafts.delete(id);
+  box.value=next.text;
+  pendingAtt=next.attachments;
+  replyTo=next.reply;
+  renderReplyBar();
+  composerNote.textContent='';
+  renderAtt();
+}
 function fmtSize(b){
   if(b===null||b===undefined) return '';
   return b<1024?b+' Б':(b<1048576?(b/1024).toFixed(0)+' КБ':(b/1048576).toFixed(1)+' МБ');
 }
 function renderAtt(){
-  const bar=document.getElementById('attBar');
+  const bar=attachmentBar;
   if(!pendingAtt.length){ bar.hidden=true; bar.innerHTML=''; return; }
   bar.innerHTML=pendingAtt.map(function(a,i){
     const thumb=a.url?('<img src="'+a.url+'" alt="">'):('<span class="ic">'+(a.emoji||'📎')+'</span>');
@@ -1563,25 +1883,23 @@ function renderAtt(){
     b.addEventListener('click',function(){ dropAtt(+b.getAttribute('data-i')); });
   });
 }
-// Снять вложение: вместе с чипом убираем и его маркер из поля — иначе сообщение
-// уедет со ссылкой на файл, которого пользователь уже не ждёт.
 function dropAtt(i){
   const a=pendingAtt[i]; if(!a) return;
-  box.value=box.value.split('\n').filter(function(l){ return l.indexOf('(media:'+a.mid+')')===-1; }).join('\n');
   if(a.url){ try{ URL.revokeObjectURL(a.url); }catch(e){} }
   pendingAtt.splice(i,1); renderAtt();
-  box.dispatchEvent(new Event('input',{bubbles:true}));
+  updateComposer();
 }
-function clearAtt(){
-  pendingAtt.forEach(function(a){ if(a.url){ try{ URL.revokeObjectURL(a.url); }catch(e){} } });
-  pendingAtt=[]; renderAtt();
+function clearAtt(attachments){
+  attachments.forEach(function(a){ if(a.url){ try{ URL.revokeObjectURL(a.url); }catch(e){} } });
 }
-async function uploadAndInsert(file, emoji){
+async function uploadAndInsert(file, emoji, target=roomId){
+  if(!target) return;
   const capMb=capMbFor(file, emoji);
   if(file.size>capMb*1048576){
     alert('Файл '+fmtSize(file.size)+' — больше допустимых '+capMb+' МБ.'); return;
   }
-  send.disabled=true; const ph=box.placeholder; box.placeholder='Загрузка…';
+  pendingUploads.set(target,(pendingUploads.get(target)||0)+1);
+  updateComposer();
   try{
     const b64=await fileToB64(file);
     const r=await fetch('/api/media/upload_b64',{method:'POST',credentials:'same-origin',
@@ -1589,33 +1907,45 @@ async function uploadAndInsert(file, emoji){
       body:JSON.stringify({file_b64:b64, filename:file.name, kind:'auto'})});
     if(!r.ok){ let d=r.status; try{ d=(await r.json()).detail||d; }catch(e){} alert('Не удалось загрузить: '+d); return; }
     const mid=(await r.json()).media_id||'?';
-    box.value=(box.value?box.value.replace(/\n?$/,'\n'):'')+`${emoji} ${file.name} (media:${mid})`+'\n';
+    const draft=readDraft(target);
     let url=null;
     if(/^image\//.test(file.type||'')){ try{ url=URL.createObjectURL(file); }catch(e){} }
-    pendingAtt.push({mid:mid, name:file.name, emoji:emoji, size:file.size, url:url});
-    renderAtt();
-    box.dispatchEvent(new Event('input',{bubbles:true})); box.focus();
+    draft.attachments.push({mid:mid, name:file.name, emoji:emoji, size:file.size, url:url});
+    writeDraft(target,draft);
+    if(roomId===target) box.focus();
   }catch(e){ alert('Ошибка: '+(e&&e.message||e)); }
-  finally{ box.placeholder=ph; send.disabled=!box.value.trim(); }
+  finally{
+    const remaining=pendingUploads.get(target)-1;
+    if(remaining) pendingUploads.set(target,remaining); else pendingUploads.delete(target);
+    updateComposer();
+  }
 }
-fileBtn.addEventListener('click',()=>filePicker.click());
-filePicker.addEventListener('change',async e=>{ const f=(e.target.files||[])[0]; if(f) await uploadAndInsert(f,'📎'); filePicker.value=''; });
+let pickerRoom=null;
+fileBtn.addEventListener('click',()=>{ pickerRoom=roomId; filePicker.click(); });
+filePicker.addEventListener('change',async e=>{
+  const f=(e.target.files||[])[0], target=pickerRoom||roomId;
+  filePicker.value='';
+  if(f) await uploadAndInsert(f,'📎',target);
+});
 // Вставка из буфера (Ctrl+V / «Вставить» на телефоне): скрин или файл падает
 // в композер и грузится как через 📎. Текстовая вставка не трогается.
 box.addEventListener('paste', async e=>{
   const files=Array.from((e.clipboardData&&e.clipboardData.files)||[]);
   if(!files.length) return;
   e.preventDefault();
+  const target=roomId;
   for(const f of files){
     const emoji=(f.type||'').startsWith('image/')?'🖼':'📎';
     const named=(f.name&&f.name!=='image.png')?f:new File([f],`paste-${Date.now()}.png`,{type:f.type||'image/png'});
-    await uploadAndInsert(named, emoji);
+    await uploadAndInsert(named, emoji, target);
   }
 });
 
 let rec=null, chunks=[], stream=null, t0=0, tick=null;
 micBtn.addEventListener('click',async ()=>{
   if(rec && rec.state==='recording'){ rec.stop(); return; }
+  const target=roomId;
+  if(!target) return;
   if(!navigator.mediaDevices || !window.MediaRecorder){ alert('Запись не поддерживается'); return; }
   try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}); }
   catch(err){ alert('Микрофон отклонён: '+(err&&err.message||err)); return; }
@@ -1629,7 +1959,7 @@ micBtn.addEventListener('click',async ()=>{
     if(!chunks.length) return;
     const blob=new Blob(chunks,{type:'audio/webm'});
     const stamp=new Date().toISOString().replace(/[:.]/g,'-').slice(0,19);
-    await uploadAndInsert(new File([blob],`voice_${stamp}.webm`,{type:'audio/webm'}),'🎤');
+    await uploadAndInsert(new File([blob],`voice_${stamp}.webm`,{type:'audio/webm'}),'🎤',target);
     rec=null; chunks=[];
   };
   rec.start(); micBtn.classList.add('recording'); t0=Date.now(); micTimer.textContent='0:00';
@@ -1638,10 +1968,24 @@ micBtn.addEventListener('click',async ()=>{
 });
 
 function autosize(){ box.style.height='auto'; box.style.height=Math.min(box.scrollHeight,130)+'px'; }
-box.addEventListener('input',()=>{ autosize(); send.disabled=!box.value.trim(); });
+function updateComposer(){
+  const uploading=pendingUploads.has(roomId);
+  const destination=roomDestination(box.value);
+  const p=destination.agent;
+  const offline=p && p.online!==true && !p.listenerReady;
+  const recipientText=destination.error || (p ?
+    'Получатель: '+p.name+' · '+destination.reason+(offline?' · связь не подтверждена':'') : 'В комнату');
+  if(roomRecipient.textContent!==recipientText) roomRecipient.textContent=recipientText;
+  roomRecipient.hidden=!roomId || roomId===supportRoomId;
+  roomRecipient.dataset.warning=String(Boolean(offline || destination.error));
+  box.placeholder=uploading?'Загрузка…':replyTo?kindOf(replyTo.kind).hint:'Сообщение…';
+  send.disabled=!roomId || Boolean(destination.error) || (!box.value.trim() && !pendingAtt.length) || uploading || sendingRooms.has(roomId);
+  autosize();
+}
+box.addEventListener('input',updateComposer);
 box.addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); submit(); }
-  else if(e.key==='Escape' && replyTo){ replyTo=null; renderReplyBar(); }
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){ e.preventDefault(); submit(); }
+  else if(e.key==='Escape' && replyTo){ replyTo=null; renderReplyBar(); updateComposer(); }
 });
 send.addEventListener('click',submit);
 
@@ -1652,7 +1996,12 @@ const isStandalone=matchMedia('(display-mode: standalone)').matches||navigator.s
 window.addEventListener('beforeinstallprompt',e=>{ e.preventDefault(); deferredPrompt=e; buildProfile(lastUser); });
 let lastUser=null, appVer='';
 function themeOn(){ return (localStorage.getItem('chat-theme') || document.documentElement.dataset.theme) === 'light'; }
-function applyTheme(){ app.classList.toggle('light', themeOn()); }
+function applyTheme(){
+  const light=themeOn();
+  app.classList.toggle('light',light);
+  if(floatWindow) floatWindow.document.documentElement.dataset.theme=light?'light':'dark';
+  if(floatApp) floatApp.classList.toggle('light',light);
+}
 async function loadProfile(){
   try{ const h=await (await fetch('/health',J)).json(); appVer=h.version||''; }catch(e){}
   try{
@@ -1898,6 +2247,105 @@ function subPayload(sub){
           user_agent:(navigator.userAgent||'').slice(0,300)};
 }
 
+/* ─── Вынесенный чат ─── */
+const chatPip=window.documentPictureInPicture;
+if(!chatPip){
+  openFloatButton.title='Компактный чат';
+  openFloatButton.setAttribute('aria-label','Компактный чат');
+  openFloatButton.querySelector('.chat-float-label').textContent='Компактный чат';
+}
+function setChatCollapsed(collapsed){
+  const shell=floatApp||app;
+  shell.classList.toggle('chat-collapsed',collapsed);
+  collapseFloatButton.textContent=collapsed?'Развернуть':'Свернуть';
+  collapseFloatButton.setAttribute('aria-expanded',String(!collapsed));
+}
+function restoreChatFloat(focus){
+  floatGeneration++;
+  if(!floatWindow && !app.classList.contains('chat-compact')) return;
+  closeRoomPeople();
+  const detached=floatWindow;
+  setChatCollapsed(false);
+  if(detached){
+    floatNotice.before(roomView);
+    app.append(roomPeoplePanel);
+  }
+  floatWindow=null;
+  floatApp=null;
+  floatSize=null;
+  app.classList.remove('chat-float','chat-compact');
+  floatMode.hidden=true;
+  floatNotice.hidden=true;
+  if(detached && !detached.closed) detached.close();
+  приИзмененииШирины();
+  if(focus){
+    updateComposer();
+    box.focus();
+  }
+}
+function placeChatFloat(pip){
+  closeRoomPeople();
+  const atEnd=log.scrollHeight-log.scrollTop-log.clientHeight < 48;
+  const previousTop=log.scrollTop;
+  if(pip){
+    const doc=pip.document;
+    doc.title='Чат · Cognitive Core';
+    doc.documentElement.lang=document.documentElement.lang;
+    const base=doc.createElement('base');
+    base.href=location.href;
+    doc.head.append(base);
+    document.head.querySelectorAll('style,link[rel="stylesheet"]').forEach(node=>doc.head.append(node.cloneNode(true)));
+    floatWindow=pip;
+    floatApp=doc.createElement('div');
+    floatApp.className='app chat-float chat-native';
+    doc.body.append(floatApp);
+    floatApp.append(roomView,roomPeoplePanel);
+    pip.addEventListener('resize',приИзмененииШирины);
+    pip.addEventListener('pagehide',()=>{ if(floatWindow===pip) restoreChatFloat(false); },{once:true});
+    applyTheme();
+  }else{
+    app.classList.add('chat-float','chat-compact');
+  }
+  setChatCollapsed(false);
+  floatMode.textContent=pip?'Поверх окон':'В этой вкладке';
+  floatMode.hidden=false;
+  floatRoom.textContent=roomTitle.textContent;
+  floatHint.hidden=!pip;
+  floatNoticeText.textContent=pip?'Чат открыт поверх окон':'Чат открыт в компактной панели';
+  floatNotice.hidden=false;
+  (pip||window).requestAnimationFrame(()=>{
+    log.scrollTop=atEnd?log.scrollHeight:previousTop;
+    updateComposer();
+    приИзмененииШирины();
+  });
+}
+openFloatButton.addEventListener('click',async ()=>{
+  if(!roomId || floatPending || floatWindow || app.classList.contains('chat-compact')) return;
+  const generation=++floatGeneration;
+  floatPending=true;
+  let pip=null;
+  try{
+    if(chatPip) pip=await chatPip.requestWindow({width:390,height:560,preferInitialWindowPlacement:true});
+  }catch(e){ /* Use the same chat as a panel inside this tab. */ }
+  finally{
+    floatPending=false;
+    if(generation!==floatGeneration){ if(pip) pip.close(); }
+    else placeChatFloat(pip);
+  }
+});
+collapseFloatButton.addEventListener('click',()=>{
+  const collapsed=collapseFloatButton.getAttribute('aria-expanded')==='true';
+  if(collapsed) closeRoomPeople();
+  setChatCollapsed(collapsed);
+  if(floatWindow){
+    if(collapsed) floatSize={width:floatWindow.outerWidth,height:floatWindow.outerHeight};
+    try{ floatWindow.resizeTo(floatSize.width,collapsed?108:floatSize.height); }catch(e){}
+  }
+  if(!collapsed) updateComposer();
+});
+document.getElementById('returnChatFloat').addEventListener('click',()=>restoreChatFloat(true));
+document.getElementById('returnChatFromTab').addEventListener('click',()=>restoreChatFloat(true));
+
 /* ─── Service worker ─── */
 // Регистрируем после загрузки, а не в разборе страницы: установка воркера
 // конкурирует с первыми запросами за соединения, и на телефоне это видно.
@@ -1909,7 +2357,7 @@ window.addEventListener('load',()=>{
 loadRooms();
 loadProfile();
 // Живая доставка идёт через startLive() (long-poll). Лёгкий страховочный refresh раз в 20с.
-setInterval(()=>{ if(roomId && document.getElementById('vChat').classList.contains('active')) refresh(false); }, 20000);
+setInterval(()=>{ if(roomId && roomView.classList.contains('active')) refresh(false); }, 20000);
 // Список комнат в фоне: без него точка на вкладке зажглась бы только после перезахода.
 // open:false — не переоткрывать комнату, пользователь может быть в другой.
 setInterval(()=>{ loadRooms({open:false}); }, 60000);

@@ -68,7 +68,7 @@ class TestAttachmentPreview:
 
     def test_pushed_after_successful_upload(self):
         i_mid = WEBCHAT.index("media_id||'?'")
-        i_push = WEBCHAT.index("pendingAtt.push(")
+        i_push = WEBCHAT.index("draft.attachments.push(")
         assert i_mid < i_push, "вложение попадает в превью только после ответа сервера"
 
     def test_thumbnail_only_for_images(self):
@@ -80,15 +80,16 @@ class TestAttachmentPreview:
         # Иначе превью течёт: вкладка живёт долго, вложений за сессию много.
         assert WEBCHAT.count("URL.revokeObjectURL") >= 2
 
-    def test_drop_removes_marker_by_media_id(self):
+    def test_drop_removes_attachment_without_rewriting_draft(self):
         i = WEBCHAT.index("function dropAtt(")
-        body = WEBCHAT[i:i + 500]
-        assert "'(media:'+a.mid+')'" in body, "маркер убирается по id, а не по имени файла"
+        body = WEBCHAT[i:WEBCHAT.index("function clearAtt(", i)]
+        assert "pendingAtt.splice(i,1)" in body
+        assert "box.value" not in body
 
     def test_cleared_after_send(self):
         i_sub = WEBCHAT.index("async function submit(")
-        body = WEBCHAT[i_sub:i_sub + 700]
-        assert "clearAtt();" in body
+        body = WEBCHAT[i_sub:WEBCHAT.index("/* ─── Прикрепления", i_sub)]
+        assert body.index("if(!response.ok)") < body.index("clearAtt(draft.attachments)")
 
 
 class TestExistingContractsKept:

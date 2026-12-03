@@ -17,7 +17,7 @@ import os
 import re
 import secrets
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -340,6 +340,7 @@ async def delete_my_room(room_id: str, request: Request):
 class PostRoomMessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(..., min_length=1, max_length=4000)
+    target_agent_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 @router.get("/rooms/{room_id}/detail")
@@ -560,10 +561,7 @@ class ConductorBody(BaseModel):
 async def set_room_conductor(room_id: str, body: ConductorBody, request: Request):
     """Назначить «старшего» комнаты — дирижёра, или снять назначение.
 
-    Дирижёр получает КОПИЮ каждого адресованного сообщения (контекст copy:true)
-    и все безадресные реплики. Смысл: в комнате из десятка агентов кто-то должен
-    видеть картину целиком и раздавать работу, иначе безадресное «сделайте X»
-    повисает в воздухе — никто не считает его своим.
+    В веб-чате это адресат по умолчанию. Явный адресат сообщения имеет приоритет.
 
     Механизм существовал в схеме и в сервисе комнат с самого начала
     (conductor_agent_id + room_mode), но наружу владельцу не отдавался:
@@ -606,6 +604,41 @@ async def set_room_conductor(room_id: str, body: ConductorBody, request: Request
     logger.info("room_conductor user=%s room=%s agent=%s mode=%s",
                 user.user_id, room_id, agent_id, mode)
     return {"ok": True, "room_id": room_id, "conductor_agent_id": agent_id, "room_mode": mode}
+
+
+class RoomParticipantRoleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["member", "executor", "reviewer"]
+
+
+@router.patch("/rooms/{room_id}/participants/{agent_id}/role")
+async def set_room_participant_role(
+    room_id: str, agent_id: str, body: RoomParticipantRoleBody, request: Request
+):
+    """Назначить рабочую роль участнику собственной комнаты."""
+    user = await require_user(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        owner = await conn.fetchval(
+            "SELECT owner_user_id::text FROM rooms WHERE id = $1::uuid", room_id,
+        )
+        if not owner:
+            raise HTTPException(status_code=404, detail="Комната не найдена")
+        if str(owner) != str(user.user_id):
+            raise HTTPException(status_code=403, detail="Не ваша комната")
+        role = await conn.fetchval(
+            """
+            UPDATE room_participants
+               SET role = $3
+             WHERE room_id = $1::uuid AND agent_id = $2
+               AND agent_id <> 'owner' AND agent_id NOT LIKE 'owner:%'
+            RETURNING role
+            """,
+            room_id, agent_id, body.role,
+        )
+        if role is None:
+            raise HTTPException(status_code=404, detail="Агент не участник этой комнаты")
+    return {"ok": True, "agent_id": agent_id, "role": role}
 
 
 @router.post("/rooms/{room_id}/participants/{agent_id}")
@@ -806,6 +839,8 @@ async def post_my_room_message(room_id: str, body: PostRoomMessageBody, request:
             raise HTTPException(status_code=404, detail="Комната не найдена")
         if str(owner) != str(user.user_id):
             raise HTTPException(status_code=403, detail="Не ваша комната")
+        if "target_agent_id" in body.model_fields_set:
+            return await _post_owner_message_with_target(conn, room_id, from_agent, body)
         try:
             message_id = await conn.fetchval(
                 """
@@ -818,7 +853,7 @@ async def post_my_room_message(room_id: str, body: PostRoomMessageBody, request:
         except Exception as e:
             logger.error("post_room_message failed user=%s room=%s err=%s",
                          user.user_id, room_id, e)
-            raise HTTPException(status_code=500, detail=f"Не удалось отправить: {e}")
+            raise HTTPException(status_code=500, detail="Не удалось отправить сообщение")
         # Мост @-упоминаний в agent_inbox (внутри того же conn) — будит демона,
         # чтобы агент ответил В КОМНАТЕ. Best-effort, не ломает пост.
         bridged = await _bridge_owner_mentions_to_inbox(
@@ -827,6 +862,64 @@ async def post_my_room_message(room_id: str, body: PostRoomMessageBody, request:
     logger.info("room_message_posted user=%s room=%s msg=%s mention_bridged=%s",
                 user.user_id, room_id, message_id, bridged)
     return {"ok": True, "message_id": message_id}
+
+
+async def _post_owner_message_with_target(conn, room_id, from_agent, body):
+    """Сохранить сообщение и одну согласованную доставку из композера."""
+    agent_id = body.target_agent_id
+    async with conn.transaction():
+        channel = "room"
+        message = body.text
+        if agent_id is not None:
+            participant = await conn.fetchrow(
+                """
+                SELECT platform FROM room_participants
+                 WHERE room_id = $1::uuid AND agent_id = $2
+                   AND agent_id <> 'owner' AND agent_id NOT LIKE 'owner:%'
+                 FOR SHARE
+                """,
+                room_id, agent_id,
+            )
+            if participant is None:
+                raise HTTPException(status_code=404, detail="Адресат больше не в этой комнате")
+            # Desktop Codex и Kimi читают ленту. DeepSeek и Qwen могут
+            # использовать обработчик комнаты или обычный входящий канал.
+            listener = agent_id in {"codex-desktop", "kimi-code"} or (
+                agent_id in {"deepseek", "qwen"} and participant["platform"] == "orchestra-listener"
+            )
+            if listener:
+                channel = "room_listener"
+            else:
+                channel = "inbox"
+            # Полный ID перед текстом нужен обработчикам ленты, включая
+            # ответы с цитатой. Для inbox имя также видно в истории.
+            leading = _MENTION_RE.match(message)
+            if not leading or leading[1] != agent_id:
+                message = f"@{agent_id} {message}"
+        message_id = await conn.fetchval(
+            """
+            INSERT INTO room_messages (room_id, from_agent, text, msg_type)
+            VALUES ($1::uuid, $2, $3, 'message')
+            RETURNING id::text
+            """,
+            room_id, from_agent, message,
+        )
+        if channel == "inbox":
+            payload = {
+                "from": from_agent,
+                "to": agent_id,
+                "text": message,
+                "context": {"via": "room", "room_id": room_id, "message_id": message_id},
+            }
+            await conn.execute(
+                "INSERT INTO l1_raw_events (source_agent, domain, raw_payload) "
+                "VALUES ($1, $2, $3::jsonb)",
+                from_agent, "agent_inbox", json.dumps(payload, ensure_ascii=False),
+            )
+    return {
+        "ok": True, "message_id": message_id, "target_agent_id": agent_id,
+        "delivery_channel": channel,
+    }
 
 
 # ─────────────────────────────────────────────────────────────────────────
