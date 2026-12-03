@@ -33,7 +33,7 @@ def test_webchat_has_typing_status_from_detail():
 
 def test_webchat_has_recipient_chips_and_mention_insert():
     assert 'id="rcpBar"' in WEBCHAT
-    assert "renderRecipients(d && d.participants)" in WEBCHAT
+    assert "renderRecipients(active)" in WEBCHAT
     assert "function insertMention" in WEBCHAT
 
 

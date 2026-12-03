@@ -76,13 +76,14 @@ class TestHumanSinceBehaviour:
 
 
 class TestWiring:
-    def test_chip_uses_helper_not_raw_iso(self):
+    def test_panel_uses_helper_and_chips_use_activity_status(self):
         assert "humanSince(p.last_seen)" in WEBCHAT
-        assert "'был(а): '+p.last_seen" not in WEBCHAT, "сырой ISO не должен попадать в title"
+        assert "const ttl=roomActivityLabel(p)" in WEBCHAT
+        assert "humanSince(p.recent)" in WEBCHAT
 
     def test_online_still_wins(self):
-        i = WEBCHAT.index("const ttl=p.online")
-        assert "'на связи'" in WEBCHAT[i:i + 120]
+        i = WEBCHAT.index("function roomActivityLabel(")
+        assert "if(p.online===true) return 'На связи'" in WEBCHAT[i:i + 120]
 
     def test_now_is_injectable(self):
         # Без параметра now функцию нельзя было бы проверить детерминированно.

@@ -76,18 +76,15 @@ def test_высота_считается_одним_проходом():
     assert "свернутьОчередь();" in _функция("paint")
 
 
-def test_печать_снимает_серый_статус():
+def test_печать_не_затирается_статусом():
     тело = _функция("applyPresence")
-    i = тело.index("typingLabels.length")
-    ветка = тело[i: i + 600]
-    assert "classList.remove('off')" in ветка, "класс off должен сниматься до выхода"
+    assert "else if(!typingLabels.length)" in тело
 
 
-def test_подсказка_последнего_визита_не_замерзает():
+def test_подсказка_недавней_реплики_обновляется():
     тело = _функция("renderRecipients")
-    assert "p.last_seen" in тело.split("const key=")[1].split("\n")[0]
-    # у тех, кто на связи, время в ключ не идёт — иначе бар мигает вхолостую
-    assert "p.online?''" in тело
+    assert "roomActivityLabel(p)" in тело.split("const key=")[1].split("\n")[0]
+    assert "humanSince(p.recent)" in _функция("roomActivityLabel")
 
 
 def test_время_не_дублируется_в_шапке_группы():
