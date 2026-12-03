@@ -26,6 +26,12 @@ TOOL_LABELS = {
     "ffprobe": "Проверка параметров медиа",
     "media_upload": "Загрузка медиа",
 }
+SKILL_LABELS = {
+    "agent-tooling-review": "Проверка инструментов агентов",
+    "frontend-design": "Дизайн интерфейсов",
+    "webapp-testing": "Тестирование веб-приложений",
+    "playwright-cli": "Проверка в браузере через Playwright",
+}
 AGENT_PROFILES = {
     "kimi-code": ("kimi-local", frozenset((
         "Read", "Grep", "Glob", "cognitive_recall", "cognitive_list",
@@ -40,6 +46,7 @@ ToolId = Literal[
     "Read", "Grep", "Glob", "cognitive_recall", "cognitive_list", "cognitive_domains",
     "cognitive_my_team", "cognitive_health", "ffmpeg", "ffprobe", "media_upload",
 ]
+SkillId = Literal["agent-tooling-review", "frontend-design", "webapp-testing", "playwright-cli"]
 FRESHNESS = timedelta(seconds=180)
 RETENTION = timedelta(days=30)
 CLOCK_TOLERANCE = timedelta(seconds=30)
@@ -61,7 +68,7 @@ class ToolProfile(BaseModel):
     profile: Literal["kimi-local", "qwen-text", "deepseek-bridge", "codex-desktop"]
     observed_at: Timestamp
     tools: list[ToolId] = Field(max_length=8)
-    skills: list[str] = Field(default_factory=list, max_length=0)
+    skills: list[SkillId] = Field(default_factory=list, max_length=4)
     coverage: Literal["complete", "partial"]
     event_coverage: Literal["complete", "partial", "none"]
 
@@ -70,6 +77,8 @@ class ToolProfile(BaseModel):
         name, tools = AGENT_PROFILES[self.agent_id]
         if self.profile != name or not tools.issuperset(self.tools) or len(self.tools) != len(set(self.tools)):
             raise ValueError("Профиль или перечень инструментов не соответствует агенту.")
+        if self.skills and (self.agent_id != "codex-desktop" or len(self.skills) != len(set(self.skills))):
+            raise ValueError("Эти навыки допустимы только в профиле GPT на ПК, без повторов.")
         return self
 
 
@@ -199,16 +208,16 @@ async def report_room_tools(room_id: UUID, body: ToolReport, request: Request):
                     """
                     INSERT INTO room_tool_profiles (
                         owner_user_id, room_id, agent_id, profile, observed_at,
-                        expires_at, tools, coverage, event_coverage
-                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                        expires_at, tools, skills, coverage, event_coverage
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                     ON CONFLICT (owner_user_id, room_id, agent_id) DO UPDATE SET
                         profile = EXCLUDED.profile, observed_at = EXCLUDED.observed_at,
-                        expires_at = EXCLUDED.expires_at, tools = EXCLUDED.tools,
+                        expires_at = EXCLUDED.expires_at, tools = EXCLUDED.tools, skills = EXCLUDED.skills,
                         coverage = EXCLUDED.coverage, event_coverage = EXCLUDED.event_coverage
                     WHERE room_tool_profiles.observed_at < EXCLUDED.observed_at
                     """,
                     owner_id, room_id, item.agent_id, item.profile, item.observed_at,
-                    min(item.observed_at, now) + FRESHNESS, item.tools, item.coverage, item.event_coverage,
+                    min(item.observed_at, now) + FRESHNESS, item.tools, item.skills, item.coverage, item.event_coverage,
                 )
             await store_events(conn, room_id, owner_id, body.events)
     return {"ok": True, "profiles": len(fresh_profiles), "events": len({item.call_id for item in body.events})}
@@ -226,7 +235,7 @@ async def get_room_tools(
         if source_id is None:
             profiles = await conn.fetch(
                 """
-                SELECT t.agent_id, t.profile, t.observed_at, t.expires_at, t.tools, t.coverage, t.event_coverage
+                SELECT t.agent_id, t.profile, t.observed_at, t.expires_at, t.tools, t.skills, t.coverage, t.event_coverage
                 FROM room_tool_profiles t JOIN room_participants p USING (room_id, agent_id)
                 WHERE t.owner_user_id = $1 AND t.room_id = $2 AND t.expires_at > NOW()
                 ORDER BY t.agent_id
@@ -235,7 +244,7 @@ async def get_room_tools(
             )
             return {"profiles": [
                 {**dict(row), "tools": [{"id": name, "label": TOOL_LABELS[name]} for name in row["tools"]],
-                 "skills": []}
+                 "skills": [{"id": name, "label": SKILL_LABELS[name]} for name in row["skills"]]}
                 for row in profiles
             ]}
 

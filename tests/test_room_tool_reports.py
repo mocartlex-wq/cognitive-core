@@ -160,7 +160,7 @@ async def test_verified_calls_are_idempotent_and_linked_to_exact_reply(tool_room
     f = tool_room
     bridge = {"X-API-Key": f.keys["owner"]}
     owner = {"X-Test-Owner": "owner"}
-    call = event(f.now, f.answer)
+    call = event(f.now - timedelta(minutes=10), f.answer)
     for _ in range(2):
         response = await f.cli.post(f.path, json={"events": [call]}, headers=bridge)
         assert response.status_code == 200
@@ -191,6 +191,7 @@ async def test_capability_payload_has_a_closed_vocabulary(tool_room):
     bridge = {"X-API-Key": f.keys["owner"]}
     for profile in (
         inventory(f.now, tools=["Read", "tool-with-arguments"]), inventory(f.now, skills=["arbitrary"]),
+        inventory(f.now, skills=["playwright-cli"]),
         inventory(f.now, tools=["Read", "Read"]), inventory(f.now, profile="qwen-text"),
         inventory(f.now, observed_at=f.now.replace(tzinfo=None).isoformat()),
         inventory(f.now, observed_at=int(f.now.timestamp())),
@@ -203,3 +204,12 @@ async def test_capability_payload_has_a_closed_vocabulary(tool_room):
         assert response.status_code == 422
     qwen = inventory(f.now, agent_id="qwen", profile="qwen-text", tools=[], event_coverage="none")
     assert (await f.cli.post(f.path, json={"profiles": [qwen]}, headers=bridge)).status_code == 200
+    skills = ["agent-tooling-review", "frontend-design", "webapp-testing", "playwright-cli"]
+    codex = inventory(f.now, agent_id="codex-desktop", profile="codex-desktop",
+                      tools=[], skills=skills, coverage="partial")
+    assert (await f.cli.post(f.path, json={"profiles": [codex]}, headers=bridge)).status_code == 200
+    profiles = (await f.cli.get(f.path, headers={"X-Test-Owner": "owner"})).json()["profiles"]
+    codex_report = next(profile for profile in profiles if profile["agent_id"] == "codex-desktop")
+    assert [skill["id"] for skill in codex_report["skills"]] == skills
+    assert codex_report["skills"][1]["label"] == "Дизайн интерфейсов"
+    assert codex_report["tools"] == []

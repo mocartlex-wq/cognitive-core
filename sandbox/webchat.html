@@ -1548,7 +1548,11 @@ function paintToolProfile(body,profile){
     : '<p>'+(profile.coverage!=='complete'?'Подтверждённого перечня инструментов пока нет.':
       profile.profile==='qwen-text'?'В этом канале доступны только текстовые ответы.':'Профиль канала сообщает о пустом перечне.')+'</p>';
   const coverage={complete:'Канал присылает журнал вызовов.',partial:'Канал присылает часть вызовов.',none:'Данных о журнале вызовов пока нет.'};
-  body.innerHTML=inventory+'<p>'+H(coverage[profile.event_coverage]||coverage.none)+'</p><p>Профиль обновлён в '+H(observed)+'.</p>';
+  const skills=profile.profile==='codex-desktop' && profile.skills?.length
+    ? '<p><b>Доступны GPT на ПК</b></p><p>Навыки ручного чата</p>'+
+      profile.skills.map(skill=>'<div class="room-tool-entry"><b>'+H(skill.label)+'</b><span>'+H(skill.id)+'</span></div>').join('')
+    : '';
+  body.innerHTML=inventory+skills+'<p>'+H(coverage[profile.event_coverage]||coverage.none)+'</p><p>Профиль обновлён в '+H(observed)+'.</p>';
 }
 function paintToolEvents(body,data){
   const events=data.events || [];

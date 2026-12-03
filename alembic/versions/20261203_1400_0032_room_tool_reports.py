@@ -20,6 +20,7 @@ def upgrade():
             observed_at timestamptz NOT NULL,
             expires_at timestamptz NOT NULL,
             tools text[] NOT NULL,
+            skills text[] NOT NULL,
             coverage text NOT NULL CHECK (coverage IN ('complete', 'partial')),
             event_coverage text NOT NULL CHECK (event_coverage IN ('complete', 'partial', 'none')),
             PRIMARY KEY (owner_user_id, room_id, agent_id)
