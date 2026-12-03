@@ -290,6 +290,8 @@ _WORKSPACE_HEADER = """
 def render_top_nav(active: str = "") -> str:
     parts = ['<nav class="top-nav">']
     for href, label, key in _TOPNAV_ITEMS:
+        if key == "pricing" and private_access.enabled():
+            label = "Доступ"
         cls = ' class="active" aria-current="page"' if key == active else ""
         parts.append(f'<a href="{href}"{cls}>{label}</a>')
     parts.append("</nav>")
@@ -307,6 +309,11 @@ def _html(path: str):
         content = content.replace("<!-- WORKSPACE_HEADER -->", _WORKSPACE_HEADER)
     if "<!-- TOPNAV -->" in content:
         content = content.replace("<!-- TOPNAV -->", render_top_nav(_PAGE_ACTIVE.get(path, "")))
+    if path == "login.html" and private_access.enabled():
+        content = content.replace("Письмо отправлено на ваш адрес. Введите 6 цифр из него.",
+                                  "Если владелец добавил ваш адрес, введите 6 цифр из письма.")
+        content = content.replace('<div class="login-card">',
+                                  '<div class="login-card"><p>Вход по приглашению владельца.</p>')
     content = _inject_assistant_widget(content)
     return HTMLResponse(content, headers=_NO_CACHE_HTML)
 
@@ -441,12 +448,16 @@ app.include_router(mcp_router)
 
 # Новые роутеры (2026-05-17): аккаунты + magic-link авторизация
 from app.api.auth import router as auth_router
+from app.api import private_access
 from app.api.owner_tools import router as owner_tools_router
 from app.api.push import router as push_router
 from app.api.user import router as user_router
 from app.api.user_memory import router as user_memory_router
 
 app.include_router(auth_router)
+app.include_router(private_access.router)
+if private_access.enabled():
+    app.middleware("http")(private_access.page_filter)
 app.include_router(user_router)
 app.include_router(user_memory_router)
 app.include_router(owner_tools_router)
@@ -629,8 +640,11 @@ async def connect_mobile_page():
 
 
 @app.get("/ui/pricing")
-async def pricing_page():
+async def pricing_page(request: Request):
     """Phase 5B — публичная landing с тарифами (Free / Pro / Enterprise)."""
+    if private_access.enabled():
+        await private_access.owner_only(request)
+        return _html("private-access.html")
     return _html("pricing.html")
 
 

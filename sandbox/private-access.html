@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Доступ · Cognitive Core</title>
+<style>
+:root{color-scheme:dark;--base:#101926;--paper:#192738;--txt:#f2f6fb;--hint:#bbcbdb;--line:#4b6076;--link:#9fcaff}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--base:#f3f6fa;--paper:white;--txt:#122132;--hint:#43596e;--line:#8494a7;--link:#2059b7}}
+*{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--txt);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:740px;margin:auto;padding:32px 22px}nav,li,form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:var(--link)}p,small{color:var(--hint)}h1{font-size:clamp(28px,5vw,38px);letter-spacing:-.8px;margin-bottom:0}
+h2{font-size:20px}section{padding:20px;background:var(--paper);border-radius:14px;margin-top:22px}
+label{display:block;width:100%}input,button{font:inherit;border-radius:8px;padding:9px 14px;border:1px solid var(--line)}
+input{background:var(--base);color:var(--txt);flex:1;min-width:170px}button{cursor:pointer;color:var(--txt);background:transparent}
+form button{color:white;background:#265bb8;border-color:#265bb8}button:disabled{opacity:.6}
+ul{margin:0;padding:0}li{overflow-wrap:anywhere;border-top:1px solid var(--line);padding:14px 0}
+:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+</style>
+<main><nav><b>Cognitive Core</b><a href="/chat">В комнату →</a></nav>
+<h1>Доступ по приглашению</h1>
+<p>Самостоятельная регистрация закрыта. Только вы управляете списком.</p>
+<section><form><label for="mail">Почта пользователя</label><input id="mail" type="email" required autocomplete="off" placeholder="name@example.org">
+<button>Разрешить вход</button></form>
+<p>Приглашение по почте не отправляется. После добавления человек сможет сам запросить код на странице входа. Он получит свой кабинет. Ваши комнаты и память автоматически ему не открываются.</p>
+<div role="status" id="note"></div></section>
+<h2 id="count">Кому разрешён вход</h2><ul id="people"></ul>
+</main><script>
+const $=id=>document.getElementById(id), url='/user/private-access';
+let busy=false;
+async function show(){
+ const response=await fetch(url,{cache:'no-store'});
+ if(!response.ok)throw Error();
+ const rows=await response.json();
+ $('people').replaceChildren();
+ $('count').textContent=rows.length===1?'Вход разрешён только вам':'Кому разрешён вход · '+rows.length;
+ for(const p of rows){
+  const li=document.createElement('li');
+  if(p.primary_owner){li.textContent='Вы · владелец'}
+  else{
+   const b=document.createElement('button');b.textContent='Отозвать доступ';
+   b.onclick=()=>{if(confirm('Закрыть доступ '+p.email+'? Данные сохранятся. Сеансы, ключи агентов и старые ссылки на его комнаты перестанут действовать.'))edit(p.email,false)};
+   li.append(p.email,b)
+  }
+  $('people').append(li)
+ }
+}
+async function edit(email,permit){
+ if(busy)return;busy=true;
+ const note=$('note');note.textContent='Сохраняем…';
+ try{
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-Private-Access':'edit'},body:JSON.stringify({email,permit})});
+  if(!r.ok)throw Error();
+  await show();if(permit)$('mail').value='';
+  note.textContent=permit?'Вход разрешён.':'Доступ отозван.'
+ }catch{note.textContent='Изменение не подтверждено. Обновите список и проверьте адрес.'}
+ finally{busy=false}
+}
+document.querySelector('form').onsubmit=e=>{e.preventDefault();edit($('mail').value.trim(),true)};
+show().catch(()=>{$('note').textContent='Не удалось загрузить список. Проверьте вход владельца.'});
+</script></html>

@@ -35,6 +35,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.config import settings
+from app.api.private_access import allowed, enabled as private_mode
 from app.db.postgres import get_pool
 from app.security.middleware import (
     extract_device_info,
@@ -95,6 +96,9 @@ async def request_email_code(body: EmailRequestBody, request: Request):
       • отправка письма через email_client (Yandex/Postfix)
     """
     email_norm = _normalize_email(body.email)
+    if not await allowed(email_norm):
+        # Do not send email or disclose who is on the invitation list.
+        return {"ok": True, "private": True}
     fwd = request.headers.get("x-forwarded-for", "")
     ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else None)
     ua = request.headers.get("user-agent", "")
@@ -108,6 +112,8 @@ async def request_email_code(body: EmailRequestBody, request: Request):
 
     if not code:
         logger.info("otp_request_throttled email=%s ip=%s", email_norm, ip)
+        if private_mode():
+            return {"ok": True, "private": True}
         return {"ok": True, "sent": False, "throttled": True}
 
     result = await send_otp_code(
@@ -124,6 +130,8 @@ async def request_email_code(body: EmailRequestBody, request: Request):
             email_norm, result.error, result.message_id,
         )
 
+    if private_mode():
+        return {"ok": True, "private": True}
     return {
         "ok": True,
         "sent": result.success,
@@ -152,7 +160,7 @@ async def verify_email_code(body: CodeVerifyBody, request: Request, response: Re
     code = body.code.strip()
 
     verified_email = await consume_otp_code(email_in, code)
-    if not verified_email:
+    if not verified_email or not await allowed(verified_email):
         raise HTTPException(
             status_code=401,
             detail="Неверный или истёкший код. Запросите новый.",
@@ -237,7 +245,7 @@ async def verify_magic_link(token: str, request: Request, response: Response):
         raise HTTPException(status_code=400, detail="Некорректная ссылка")
 
     email = await consume_magic_link_token(token)
-    if not email:
+    if not email or not await allowed(email):
         raise HTTPException(
             status_code=400,
             detail="Ссылка устарела или уже использована. Запросите новую.",
