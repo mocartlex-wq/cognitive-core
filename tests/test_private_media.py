@@ -38,7 +38,7 @@ async def private_media(monkeypatch):
         pytest.skip("COGCORE_TEST_DB_URL is required")
     owner, invited, excluded = [uuid4() for _ in range(3)]
     users = [owner, invited, excluded]
-    sessions = {uid: uuid4().hex for uid in users}
+    sessions = {}
     agent = "kimi-media-test-" + uuid4().hex
     valid_key, revoked_key, mismatched_key = [uuid4().hex for _ in range(3)]
     pool = await asyncpg.create_pool(dsn, min_size=1, max_size=3)
@@ -61,10 +61,6 @@ async def private_media(monkeypatch):
             for uid in users:
                 await db.execute("INSERT INTO accounts (user_id,email,is_admin) VALUES ($1,$2,$3)",
                                  uid, f"{uid}@example.test", uid == owner)
-                await db.execute(
-                    "INSERT INTO sessions (session_id,user_id,expires_at) VALUES ($1,$2,NOW() + interval '30 days')",
-                    sessions[uid], uid,
-                )
             for uid in (owner, invited):
                 await db.execute("INSERT INTO core_private.permit (email,primary_owner) VALUES ($1,$2)",
                                  f"{uid}@example.test", uid == owner)
@@ -75,6 +71,8 @@ async def private_media(monkeypatch):
                              revoked_key, agent, owner)
             await db.execute("INSERT INTO agent_keys (api_key,agent_id,owner_user_id) VALUES ($1,$2,$3)",
                              mismatched_key, agent, invited)
+        for uid in users:
+            sessions[uid], _ = await session.create_session(user_id=str(uid))
 
         payloads = []
         for uid, mid in zip([owner, invited, None], media_ids):
