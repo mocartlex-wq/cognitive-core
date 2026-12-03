@@ -40,8 +40,9 @@ def test_чипы_кому_видны_в_светлой_теме():
 
 
 def test_светлой_теме_подложки_заданы_всем_полям_композера():
-    """#box, чипы вложений и чипы «Кому» — один и тот же приём."""
-    for правило in (".app.light #box{", ".app.light .att-chip{", ".app.light .rcp-chip{"):
+    """Поле ввода, чипы вложений и чипы «Кому» — один и тот же приём.
+    03.12: подложка поля переехала с #box на капсулу .composer-field."""
+    for правило in (".app.light .composer-field{", ".app.light .att-chip{", ".app.light .rcp-chip{"):
         assert правило in WEBCHAT, правило
 
 
