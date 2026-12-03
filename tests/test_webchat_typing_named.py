@@ -33,10 +33,12 @@ def test_bubble_text_in_node():
         "const H=s=>String(s);",
         "const personNames=new Map([['kimi-code','Kimi'],['codex-desktop','GPT (Codex)']]);",
         "const personColors=['#000'];const initials=n=>n.slice(0,2);",
-        "let typingLabels=[], waitingFor=[], roomId='r', supportRoomId='s';",
+        "let typingLabels=[], waitingFor=[], waitingSince=0, roomId='r', supportRoomId='s';",
+        "const WAIT_SHOW_MS=600000, WAIT_SLOW_MS=60000;",
         _func("personName"), _func("avatar"), _func("mentionsOf"), _func("typingBubbleHTML"),
         "const out={};",
         "waitingFor=mentionsOf('проверь @kimi-code и @dsdsd.'); out.wait=typingBubbleHTML(); out.ids=waitingFor;",
+        "waitingSince=Date.now()-3*60000; out.slow=typingBubbleHTML(); waitingSince=Date.now();",
         "waitingFor=[]; out.none=typingBubbleHTML();",
         "typingLabels=['codex-desktop']; out.live=typingLabels.length&&typingBubbleHTML();",
         "console.log(JSON.stringify(out));",
@@ -45,6 +47,7 @@ def test_bubble_text_in_node():
     assert r.returncode == 0, r.stderr
     out = json.loads(r.stdout)
     assert out["ids"] == ["kimi-code"]
-    assert "Ждём ответ: Kimi" in out["wait"] and "person-avatar" in out["wait"]
+    assert "ждём ответ: Kimi" in out["wait"] and "person-avatar" in out["wait"]
+    assert "Kimi пока не ответил · 3 мин" in out["slow"]                 # «услышал или нет» — честный счёт
     assert "Отправлено, ждём ответ" in out["none"]
     assert "GPT (Codex) печатает…" in out["live"]

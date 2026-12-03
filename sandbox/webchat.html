@@ -90,6 +90,12 @@
     background:var(--chatbg);color:var(--ink);box-shadow:-16px 0 48px rgba(0,0,0,.24)}
   .room-people-panel[open]{display:flex;flex-direction:column}
   .room-people-panel::backdrop{background:rgba(7,12,25,.38)}
+  /* На широком экране панель «Участники» встаёт сбоку, а не поверх: раньше она
+     закрывала правый край поля ввода и кнопку отправки (скрин владельца 03.12). */
+  @media (min-width:1280px){
+    html.люди-сбоку #vChat{margin-right:min(380px,100%)}
+    html.люди-сбоку .room-people-panel{box-shadow:none}
+  }
   .people-panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 16px 14px;
     padding-top:calc(16px + env(safe-area-inset-top,0px));border-bottom:1px solid var(--кромка)}
   .people-panel-head h2{margin:0;font-size:19px}
@@ -181,22 +187,35 @@
   .empty{margin:auto;opacity:.45;font-size:14px;text-align:center;padding:0 24px}
 
   /* Композер */
-  .composer{flex:0 0 auto;display:flex;gap:8px;align-items:flex-end;padding:8px 10px;
+  /* 03.12 владелец: «дизайн переработай» (поле ввода). Было: голые 📎 и 🎤 серым
+     слева от плоского поля, кнопка отправки пряталась до ввода — поле выглядело
+     обрубленным. Стало одно поле-капсула: скрепка и микрофон внутри слева,
+     отправка внутри справа и видна всегда (неактивна, пока пусто). */
+  .composer{flex:0 0 auto;display:flex;padding:8px 10px 10px;
     background:var(--panel);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);
     border-top:.5px solid var(--hair)}
-  .icon-btn{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:none;background:transparent;
-    color:var(--sent);font-size:22px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+  .composer-field{flex:1;min-width:0;display:flex;gap:2px;align-items:flex-end;padding:4px;
+    border-radius:24px;background:rgba(255,255,255,.07);border:1px solid var(--кромка, rgba(255,255,255,.12));
+    transition:border-color .15s,box-shadow .15s}
+  .composer-field:focus-within{border-color:color-mix(in srgb,var(--sent) 70%,transparent);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--sent) 18%,transparent)}
+  .icon-btn{flex:0 0 auto;width:38px;height:38px;border-radius:50%;border:none;background:transparent;
+    color:var(--mut);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;
+    transition:background .12s,color .12s}
+  .icon-btn:hover{background:var(--код-фон, rgba(255,255,255,.08));color:var(--ink)}
+  .icon-btn svg,#send svg{width:20px;height:20px;display:block}
   .icon-btn.recording{color:#ff453a;animation:pulse 1.1s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
   #micTimer{font-size:11px;margin-left:1px;color:#ff453a}
-  #box{flex:1;resize:none;min-height:36px;max-height:120px;border-radius:18px;padding:8px 14px;
-    font-size:16px;font-family:inherit;line-height:1.3;background:rgba(255,255,255,.08);
-    color:var(--ink);border:.5px solid var(--hair);outline:none}
+  #box{flex:1;min-width:0;resize:none;min-height:38px;max-height:160px;border-radius:0;padding:9px 8px;
+    font-size:16px;font-family:inherit;line-height:1.35;background:transparent;
+    color:var(--ink);border:0;outline:none}
   #box::placeholder{color:#8e8e93}
-  #send{flex:0 0 auto;width:36px;height:36px;border-radius:50%;border:none;background:var(--sent);
-    color:#fff;font-size:18px;font-weight:700;cursor:pointer;transition:transform .12s,opacity .12s;
-    display:flex;align-items:center;justify-content:center}
-  #send:disabled{opacity:0;transform:scale(.5);pointer-events:none;width:0;margin:0}
+  #send{flex:0 0 auto;width:38px;height:38px;border-radius:50%;border:none;background:var(--sent);
+    color:#fff;cursor:pointer;transition:background .12s,color .12s,transform .12s;
+    display:flex;align-items:center;justify-content:center;padding:0}
+  #send:not(:disabled):active{transform:scale(.92)}
+  #send:disabled{background:var(--код-фон, rgba(255,255,255,.08));color:var(--mut);cursor:default}
   /* Чипы адресатов над композером */
   .rcp-bar{flex:0 0 auto;display:flex;gap:6px;align-items:center;padding:6px 10px 0;
     overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--panel);scrollbar-width:none}
@@ -321,7 +340,7 @@
        код сливается с сообщением, а вторая панель — с лентой. */
     --поле:rgba(0,0,0,.035);--кромка:rgba(0,0,0,.09);--код-фон:rgba(0,0,0,.06)}
   .app.light .tabbar{background:rgba(245,245,247,.92)}
-  .app.light #box{background:rgba(0,0,0,.05)}
+  .app.light .composer-field{background:#fff}
   .app.light .pcard,.app.light .pgrp{background:rgba(0,0,0,.05)}
   .app.light .rrow:active,.app.light .prow.btn:active{background:rgba(0,0,0,.05)}
   /* Кнопки в шапках (＋ создать, ⋯ настройки) */
@@ -508,10 +527,12 @@
     <div class="att-bar" id="attBar" hidden></div>
     <div class="composer">
       <input type="file" id="filePicker" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods,.zip" hidden>
-      <button id="fileBtn" class="icon-btn" title="Прикрепить файл">📎</button>
-      <button id="micBtn" class="icon-btn" title="Записать голос">🎤<span id="micTimer"></span></button>
-      <textarea id="box" rows="1" placeholder="Сообщение…" enterkeyhint="send"></textarea>
-      <button id="send" disabled title="Отправить">↑</button>
+      <div class="composer-field">
+        <button id="fileBtn" class="icon-btn" type="button" title="Прикрепить файл" aria-label="Прикрепить файл"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5 12.4 20a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg></button>
+        <button id="micBtn" class="icon-btn" type="button" title="Записать голос" aria-label="Записать голос"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="micTimer"></span></button>
+        <textarea id="box" rows="1" placeholder="Сообщение… (Enter — отправить, Shift+Enter — новая строка)" enterkeyhint="send"></textarea>
+        <button id="send" type="button" disabled title="Отправить" aria-label="Отправить"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </div>
     </div>
   </section>
 
@@ -1219,10 +1240,15 @@ function roomActivityLabel(p){
 }
 roomPeopleButton.addEventListener('click',()=>{
   if(roomDetail===null) return;
-  roomPeoplePanel.showModal();
+  if(matchMedia('(min-width:1280px)').matches){
+    roomPeoplePanel.show(); document.documentElement.classList.add('люди-сбоку');
+  }else roomPeoplePanel.showModal();
   roomPeopleButton.setAttribute('aria-expanded','true');
 });
-roomPeoplePanel.addEventListener('close',()=>roomPeopleButton.setAttribute('aria-expanded','false'));
+roomPeoplePanel.addEventListener('close',()=>{
+  roomPeopleButton.setAttribute('aria-expanded','false');
+  document.documentElement.classList.remove('люди-сбоку');
+});
 roomPeoplePanel.addEventListener('click',event=>{ if(event.target===roomPeoplePanel) roomPeoplePanel.close(); });
 roomPeoplePanel.addEventListener('click',event=>{
   const b=event.target.closest('button[data-note]');
@@ -1274,7 +1300,10 @@ function paint(d, reset){
 /* Пузырь в ленте под последним сообщением (03.12, владелец: «не вижу что пишет»).
    Раньше — безымянные «…». Теперь: аватар и имя того, кто печатает (detail.typing);
    пока никто не печатает — кому ушло сообщение («Ждём ответ: Kimi»). */
-let typingEl=null, typingTmr=null, waitingFor=[];
+let typingEl=null, typingTmr=null, waitingFor=[], waitingSince=0;
+// «Услышал или нет» (владелец 03.12): пока ответа нет, пузырь не исчезает через 30 с,
+// а честно считает время. Подтверждения прочтения от агента backend пока не отдаёт.
+const WAIT_SHOW_MS=10*60*1000, WAIT_SLOW_MS=60*1000;
 function mentionsOf(text){
   const ids=[...String(text||'').matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1].replace(/[.]+$/,''));
   return [...new Set(ids)].filter(id=>id && id!=='dsdsd' || roomId===supportRoomId);
@@ -1284,8 +1313,11 @@ function typingBubbleHTML(){
   const who=(live ? typingLabels : waitingFor).slice(0,3);
   const names=who.map(x=>personName(x));
   let text;
+  const waited=waitingSince ? Date.now()-waitingSince : 0;
+  const mins=Math.max(1,Math.round(waited/60000));
   if(live) text=names.join(', ')+(names.length===1?' печатает…':' печатают…');
-  else if(names.length) text='Ждём ответ: '+names.join(', ');
+  else if(waited>=WAIT_SLOW_MS) text=(names.length ? names.join(', ')+(names.length===1?' пока не ответил':' пока не ответили') : 'Ответа пока нет')+' · '+mins+' мин';
+  else if(names.length) text='Отправлено · ждём ответ: '+names.join(', ');
   else text='Отправлено, ждём ответ';
   return `<div class="bubble"><span class="typing-who">${who.map((x,i)=>avatar(x,names[i])).join('')}`+
     `<span class="typing-text">${H(text)}</span></span><span class="dots"><i></i><i></i><i></i></span></div>`;
@@ -1293,18 +1325,19 @@ function typingBubbleHTML(){
 function renderTypingBubble(){
   if(!typingEl) return;
   typingEl.innerHTML=typingBubbleHTML();
-  if(typingLabels.length){ if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } }
-  else if(typingEl.dataset.mode==='typing'){ hideTyping(); }          // печать кончилась, ответа мы не ждали
-  else if(!typingTmr){ typingTmr=setTimeout(hideTyping,30000); }
+  if(typingLabels.length){ if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } return; }
+  if(typingEl.dataset.mode==='typing'){ hideTyping(); return; }       // печать кончилась, ответа мы не ждали
+  if(!typingTmr) typingTmr=setTimeout(()=>{ typingTmr=null;
+    if(waitingSince && Date.now()-waitingSince>WAIT_SHOW_MS) hideTyping(); else renderTypingBubble(); }, 15000);
 }
 function showTyping(sentText, mode){
   hideTyping();
-  if(mode!=='typing') waitingFor=mentionsOf(sentText);
+  if(mode!=='typing'){ waitingFor=mentionsOf(sentText); waitingSince=Date.now(); }
   typingEl=document.createElement('div'); typingEl.className='row them typing';
   typingEl.dataset.mode=mode||'sent';
   log.appendChild(typingEl); renderTypingBubble(); log.scrollTop=log.scrollHeight;
 }
-function hideTyping(){ if(typingEl){ typingEl.remove(); typingEl=null; } if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } }
+function hideTyping(){ waitingSince=0; if(typingEl){ typingEl.remove(); typingEl=null; } if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } }
 
 async function refresh(reset){
   if(!roomId) return;
