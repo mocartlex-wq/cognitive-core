@@ -20,7 +20,7 @@ def test_actions_bar_and_submit_prefix():
         assert k in HTML
     assert 'id="replyBar"' in HTML and "msg-actions" in HTML and "markCorrected(text, m.id)" in HTML
     assert "return replyPrefix(replyTo)+t" in HTML and "t=withReply(t)" in HTML
-    assert "replyTo.kind!=='Мнение'" in HTML          # мнение не зовёт автора само
+    assert "replyTo?.kind!=='Мнение'" in HTML          # мнение не зовёт автора само
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="нужен node")

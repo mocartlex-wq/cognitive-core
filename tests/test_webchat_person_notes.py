@@ -19,10 +19,11 @@ def _func(name: str) -> str:
 
 def test_note_shown_in_panel_chat_and_chips():
     assert "room-person-edit" in HTML and "data-note=" in HTML          # кнопка ✎ в панели
-    assert "room-person-note" in HTML                                     # комментарий под именем
+    assert "room-person-notebox" in HTML and "room-person-note-input" in HTML
     assert "who-note" in HTML and "personNote(m.from_agent)" in HTML     # подпись в чате
     assert "rcp-note" in _func("renderRecipients")                       # чипы «Кому»
-    assert "data-note" in HTML and "editPersonNote(b.dataset.note" in HTML
+    assert "beginPersonNote(b)" in HTML and "finishPersonNote(event.key==='Enter',true)" in HTML
+    assert "prompt(" not in _func("beginPersonNote")
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="нужен node")
