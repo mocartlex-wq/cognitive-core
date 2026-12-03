@@ -27,6 +27,8 @@ DEFAULT_MODEL = "gemini-2.0-flash"
 
 async def _fetch_image_b64(url: str, client: httpx.AsyncClient) -> tuple[str, str] | None:
     """Скачать картинку и вернуть (base64, mime). None если 4xx/5xx."""
+    if url.startswith("data:image/jpeg;base64,"):
+        return url.split(",", 1)[1], "image/jpeg"
     try:
         r = await client.get(url)
         if r.status_code != 200:

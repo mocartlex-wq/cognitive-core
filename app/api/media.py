@@ -4,7 +4,7 @@
                                 + сохранить в MinIO + L1 events. Admin only.
   POST /api/media/image      — upload картинки, нормализовать, сохранить. Admin only.
   GET  /api/media/list       — список последних загрузок. Admin only.
-  GET  /api/media/frame/{key} — отдать фрейм из MinIO. Anonymous (public CDN-like).
+  GET  /api/media/frame/{key} — отдать вложение из MinIO.
 
 Storage:
   • MinIO bucket `media-frames` (создаётся автоматически)
@@ -17,6 +17,7 @@ import base64
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import uuid
@@ -27,14 +28,17 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
+from app.api import private_access
 from app.config import settings
 from app.db.postgres import get_pool
 from app.db.redis import get_redis as _get_redis
 from app.db.s3 import get_s3
 from app.security.middleware import require_admin
+from app.services.media_access import account_for_agent, read_private_media, registered_key
 from app.services.media_analyzer import (
     analyze_audio,
     analyze_image,
@@ -118,7 +122,7 @@ async def _check_admin_or_owner(request: Request):
     if api_key:
         pool = await get_pool()
         async with pool.acquire() as conn:
-            row = await conn.fetchrow(
+            row = await account_for_agent(conn, api_key) if private_access.enabled() else await conn.fetchrow(
                 """
                 SELECT ak.agent_id,
                        ast.owner_user_id::text AS user_id,
@@ -132,6 +136,8 @@ async def _check_admin_or_owner(request: Request):
                 api_key,
             )
         if row and row["user_id"]:
+            if private_access.enabled() and not await private_access.allowed(row["email"]):
+                raise HTTPException(403, "Доступ к сервису закрыт")
             # last_used touch — не критично, fire-and-forget
             try:
                 async with pool.acquire() as conn:
@@ -183,7 +189,7 @@ def _upload_frame_to_s3(local_path: Path, key: str) -> str:
     return f"/api/media/frame/{key}"
 
 
-async def _save_to_l1(payload: dict[str, Any], source_agent: str = "media_uploader") -> str:
+async def _save_to_l1(payload: dict[str, Any], user, source_agent: str = "media_uploader") -> str:
     """Записать метаданные в L1 raw_events. Returns event id.
 
     Параметр source_agent позволяет атрибутировать upload к конкретному
@@ -194,18 +200,24 @@ async def _save_to_l1(payload: dict[str, Any], source_agent: str = "media_upload
     payload и доступен для последующего auto-post в комнату.
     """
     pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
+    async with pool.acquire() as conn, conn.transaction():
+        event_id = await conn.fetchval(
             """
             INSERT INTO l1_raw_events (source_agent, domain, raw_payload)
             VALUES ($1, $2, $3::jsonb)
-            RETURNING id::text AS id
+            RETURNING id
             """,
             source_agent,
             "media_analysis",
             json.dumps(payload, ensure_ascii=False, default=str),
         )
-    return row["id"]
+        owner_id = None if isinstance(user, _OwnerCtx) else uuid.UUID(str(user.user_id))
+        await conn.execute(
+            """INSERT INTO media_upload_receipts (media_id, event_id, owner_user_id)
+               VALUES ($1, $2, $3)""",
+            payload["media_id"], event_id, owner_id,
+        )
+    return str(event_id)
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -281,9 +293,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
             except Exception as e:
                 logger.warning("frame upload failed key=%s err=%s", key, e)
 
-        # Сам ролик тоже храним — иначе в чате его нельзя проиграть (03.12, владелец:
-        # агент прислал MP4, а в комнате видны только кадры). Только короткие ролики:
-        # раздача /frame отдаёт файл целиком, без докачки по диапазонам.
+        # Сам ролик нужен для воспроизведения в чате. Ограничиваем размер.
         video_url = None
         if bytes_written <= VIDEO_PLAYBACK_MAX_MB * 1024 * 1024:
             ext = Path(safe_name).suffix.lower()
@@ -305,14 +315,19 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
         # для него tenant keys не применимы (resolve fails — fallthrough на shared).
         vision_result: dict = {}
         try:
-            from app.services.vision_analyzer import analyze_mechanics
+            from app.services.vision_analyzer import QWEN_MAX_FRAMES, analyze_mechanics
             if frame_records:
-                # Build absolute frame URLs — вне зависимости provider, public HTTPS.
                 base_url = os.environ.get("PUBLIC_BASE_URL", "https://mcp.me-ai.ru").rstrip("/")
-                abs_urls = [
-                    f"{base_url}{fr['url']}" if fr["url"].startswith("/") else fr["url"]
-                    for fr in frame_records
-                ]
+                if private_access.enabled():
+                    # The analysis provider receives the same selected frames inline.
+                    # It never needs a public media URL or a Core credential.
+                    uploaded_keys = {fr["key"] for fr in frame_records}
+                    files = [Path(fr["local_path"]) for fr in analysis.get("frames", [])
+                             if f"video/{media_id}/frame_{fr['index']:04d}.jpg" in uploaded_keys]
+                    abs_urls = ["data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+                                for path in files[:QWEN_MAX_FRAMES]]
+                else:
+                    abs_urls = [f"{base_url}{fr['url']}" for fr in frame_records]
                 # owner_user_id — UUID-string или None. Для _OwnerCtx user_id =
                 # "owner-key" (не UUID) — analyze_mechanics поймает ошибку UUID
                 # cast в _load_tenant_keys и пропустит tenant-stage.
@@ -369,7 +384,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
 
         # Запись в L1 — атрибутируем к agent_id если auth через X-API-Key
         src = getattr(user, "agent_id", None) or "media_uploader"
-        event_id = await _save_to_l1(result, source_agent=src)
+        event_id = await _save_to_l1(result, user, source_agent=src)
         result["event_id"] = event_id
 
         logger.info(
@@ -447,7 +462,7 @@ async def upload_image(request: Request, file: UploadFile = File(...)):
             "url": url,
         }
         src = getattr(user, "agent_id", None) or "media_uploader"
-        result["event_id"] = await _save_to_l1(result, source_agent=src)
+        result["event_id"] = await _save_to_l1(result, user, source_agent=src)
         return result
     finally:
         try:
@@ -507,7 +522,7 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
             "url": f"/api/media/frame/{key}",
         }
         src = getattr(user, "agent_id", None) or "media_uploader"
-        result["event_id"] = await _save_to_l1(result, source_agent=src)
+        result["event_id"] = await _save_to_l1(result, user, source_agent=src)
         return result
     finally:
         try:
@@ -595,7 +610,7 @@ async def upload_audio(request: Request, file: UploadFile = File(...)):
             "transcript_duration_ms": analysis.get("transcript_duration_ms"),
         }
         src = getattr(user, "agent_id", None) or "media_uploader"
-        result["event_id"] = await _save_to_l1(result, source_agent=src)
+        result["event_id"] = await _save_to_l1(result, user, source_agent=src)
         logger.info(
             "audio analyzed media_id=%s duration=%.1fs lang=%s chars=%d",
             media_id,
@@ -614,19 +629,57 @@ async def upload_audio(request: Request, file: UploadFile = File(...)):
 # ─────────────────────────────────────────────────────────────────────────
 # GET /api/media/frame/{key} — отдать фрейм из MinIO
 # ─────────────────────────────────────────────────────────────────────────
-@router.get("/frame/{key:path}")
-async def get_frame(key: str):
-    """Отдать фрейм/картинку из MinIO. Anonymous — публичный CDN-like.
+def _byte_range(header: str, size: int) -> tuple[int, int]:
+    match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", header.strip())
+    if match and size > 0:
+        first, last = match.groups()
+        if first:
+            low, high = int(first), min(int(last), size - 1) if last else size - 1
+            if low <= high:
+                return low, high
+        elif last and int(last) > 0:
+            return max(size - int(last), 0), size - 1
+    raise HTTPException(416, "Недопустимый диапазон", headers={
+        "Content-Range": f"bytes */{size}", "Cache-Control": "private, no-store",
+    })
 
-    Security: key должен быть в нашем формате (video/<media_id>/frame_NN.jpg
-    или image/<media_id>/<name>). Никаких .. / абсолютных путей.
-    """
+
+@router.api_route("/frame/{key:path}", methods=["GET", "HEAD"])
+async def get_frame(key: str, request: Request):
+    """Return a frame or attachment, with byte-range support for browser players."""
     if ".." in key or key.startswith("/") or len(key) > 200:
         raise HTTPException(status_code=400, detail="плохой ключ")
 
+    private = private_access.enabled()
+    if private:
+        parts = key.split("/")
+        if len(parts) != 3 or parts[0] not in {"image", "video", "audio", "document"}:
+            raise HTTPException(404, "Вложение не найдено")
+        payload = await read_private_media(request, parts[1])
+        if not registered_key(payload, key):
+            raise HTTPException(404, "Вложение не найдено")
+
+    cache = "private, no-store" if private else "public, max-age=86400"
+    headers = {"Cache-Control": cache, "Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff"}
     s3 = get_s3()
+    method = request.method
+    # If-Range without a validator falls back to the full representation.
+    byte_range = request.headers.get("Range") if method == "GET" and not request.headers.get("If-Range") else None
+    status = 200
+    params = {}
     try:
-        obj = s3.get_object(MEDIA_BUCKET, key)
+        if byte_range or method == "HEAD":
+            size = (await run_in_threadpool(s3.stat_object, MEDIA_BUCKET, key)).size
+            headers["Content-Length"] = str(size)
+            if byte_range:
+                low, high = _byte_range(byte_range, size)
+                params = {"offset": low, "length": high - low + 1}
+                headers["Content-Range"] = f"bytes {low}-{high}/{size}"
+                headers["Content-Length"] = str(params["length"])
+                status = 206
+        obj = await run_in_threadpool(s3.get_object, MEDIA_BUCKET, key, **params) if method != "HEAD" else None
+    except HTTPException:
+        raise
     except Exception as e:
         logger.info("frame fetch failed key=%s err=%s", key, e)
         raise HTTPException(status_code=404, detail="фрейм не найден")
@@ -647,6 +700,13 @@ async def get_frame(key: str):
         ctype = ((VIDEO_CONTENT_TYPE.get("." + ext) if key.startswith("video/") else None)
                  or AUDIO_CONTENT_TYPE.get("." + ext, "application/octet-stream"))
 
+    if method == "HEAD":
+        return Response(media_type=ctype, headers=headers)
+    if "Content-Length" not in headers and getattr(obj, "headers", None):
+        length = obj.headers.get("Content-Length")
+        if length is not None:
+            headers["Content-Length"] = length
+
     def _stream():
         try:
             while True:
@@ -661,43 +721,40 @@ async def get_frame(key: str):
     return StreamingResponse(
         _stream(),
         media_type=ctype,
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers=headers,
+        status_code=status,
     )
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# GET /api/media/info/{media_id} — публичный info для Claude (без auth)
+# GET /api/media/info/{media_id} — метаданные вложения
 # ─────────────────────────────────────────────────────────────────────────
 @router.get("/info/{media_id}")
-async def get_media_info(media_id: str):
-    """Публичный endpoint — отдаёт метаданные + URL'ы кадров для media_id.
-
-    Не требует auth — это специальная точка для того чтобы пользователь мог
-    дать прямую ссылку Claude'у. Sensitive поля (user_email, IP) убираются.
-    """
+async def get_media_info(media_id: str, request: Request):
+    """Return metadata after enforcing the instance's access mode."""
     if not media_id or not media_id.replace("-", "").isalnum() or len(media_id) > 64:
         raise HTTPException(400, "bad media_id")
 
-    pool = await get_pool()
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT timestamp, raw_payload
-              FROM l1_raw_events
-             WHERE domain = 'media_analysis'
-               AND raw_payload->>'media_id' = $1
-             ORDER BY timestamp DESC LIMIT 1
-            """,
-            media_id,
-        )
-    if not row:
-        raise HTTPException(404, "не найдено")
-
-    p = dict(row["raw_payload"]) if isinstance(row["raw_payload"], dict) else json.loads(row["raw_payload"])
-    # Срезаем sensitive поля (IP, email)
-    for k in ("user_id", "user_email", "uploaded_by", "ip"):
-        p.pop(k, None)
-    return {
+    private = private_access.enabled()
+    if private:
+        p = await read_private_media(request, media_id)
+    else:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchval(
+                """
+                SELECT raw_payload
+                  FROM l1_raw_events
+                 WHERE domain = 'media_analysis'
+                   AND raw_payload->>'media_id' = $1
+                 ORDER BY timestamp DESC LIMIT 1
+                """,
+                media_id,
+            )
+        if row is None:
+            raise HTTPException(404, "не найдено")
+        p = dict(row) if isinstance(row, dict) else json.loads(row)
+    info = {
         "media_id": p.get("media_id"),
         "kind": p.get("kind"),
         "filename": p.get("filename"),
@@ -718,6 +775,7 @@ async def get_media_info(media_id: str):
         "format": p.get("format"),
         "url": p.get("url"),  # image, document, audio — единая ссылка на файл
     }
+    return JSONResponse(info, headers={"Cache-Control": "private, no-store"}) if private else info
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -1023,7 +1081,7 @@ async def _analyze_and_save(
         "uploader_email": user.email,
         "via": "resumable_upload",
     }
-    event_id = await _save_to_l1(payload, source_agent="media_uploader_resumable")
+    event_id = await _save_to_l1(payload, user, source_agent=getattr(user, "agent_id", "media_uploader_resumable"))
     return {
         "media_id": media_id,
         "kind": kind,
