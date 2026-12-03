@@ -34,8 +34,9 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app.api.private_access import allowed
+from app.api.private_access import enabled as private_mode
 from app.config import settings
-from app.api.private_access import allowed, enabled as private_mode
 from app.db.postgres import get_pool
 from app.security.middleware import (
     extract_device_info,

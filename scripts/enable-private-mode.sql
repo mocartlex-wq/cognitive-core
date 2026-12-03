@@ -12,6 +12,7 @@ CREATE TABLE core_private.permit(email text primary key,primary_owner boolean no
 INSERT INTO core_private.permit(email,primary_owner)
  SELECT lower(email),true FROM accounts WHERE is_admin AND email_verified AND deleted_at IS NULL;
 DO $$BEGIN
+ IF EXISTS (SELECT 1 FROM rooms WHERE owner_user_id IS NULL) THEN RAISE EXCEPTION 'Assign legacy rooms first'; END IF;
  IF (SELECT count(*) FROM core_private.permit)<>1 OR (SELECT count(*) FROM accounts WHERE is_admin)<>1 THEN RAISE EXCEPTION 'owner mismatch'; END IF;
 END$$;
 CREATE VIEW core_private.members AS SELECT a.user_id FROM accounts a JOIN core_private.permit p ON p.email=lower(a.email) WHERE a.deleted_at IS NULL;

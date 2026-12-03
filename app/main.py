@@ -447,8 +447,8 @@ from app.api.mcp_protocol import router as mcp_router
 app.include_router(mcp_router)
 
 # Новые роутеры (2026-05-17): аккаунты + magic-link авторизация
-from app.api.auth import router as auth_router
 from app.api import private_access
+from app.api.auth import router as auth_router
 from app.api.owner_tools import router as owner_tools_router
 from app.api.push import router as push_router
 from app.api.user import router as user_router

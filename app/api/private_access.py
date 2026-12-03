@@ -2,10 +2,11 @@
 import os
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, EmailStr, StrictBool
 
 from app.db.postgres import get_pool
+from app.security.key_hash import compute_key_hmac, is_key_hashing_enabled
 from app.security.middleware import require_user
 
 router = APIRouter(prefix="/user/private-access")
@@ -63,6 +64,28 @@ async def owner_only(request):
 class Change(BaseModel):
     email: EmailStr
     permit: StrictBool
+
+
+@router.get("/legacy", include_in_schema=False)
+async def legacy_access(request: Request):
+    """Nginx auth_request for host services without account-level authentication."""
+    if not enabled():
+        return Response(status_code=204)
+    key = request.headers.get("x-api-key")
+    if key:
+        pool = await get_pool()
+        digest = compute_key_hmac(key) if is_key_hashing_enabled() else None
+        valid = await pool.fetchval(
+            """SELECT EXISTS(SELECT 1 FROM agent_keys k JOIN accounts a ON a.user_id=k.owner_user_id
+               JOIN core_private.permit p ON p.email=lower(a.email)
+               WHERE p.primary_owner AND a.is_admin AND a.deleted_at IS NULL
+               AND k.revoked_at IS NULL AND (k.api_key=$1 OR k.api_key_hmac=$2))""", key, digest
+        )
+        if not valid:
+            raise HTTPException(403)
+    else:
+        await owner_only(request)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get("")

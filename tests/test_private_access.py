@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
 
-from app.api import auth, private_access as p
+from app.api import auth
+from app.api import private_access as p
 
 
 def run(coro):
@@ -64,3 +65,18 @@ def test_foreign_origin_denied_before_database():
     with pytest.raises(HTTPException) as e:
         run(p.change_access(None,req))
     assert e.value.status_code==403
+
+
+def test_legacy_requires_owner_identity_in_addition_to_room(monkeypatch):
+    monkeypatch.setenv("COGCORE_PRIVATE_MODE", "1")
+    monkeypatch.setattr(p, "require_user", AsyncMock(side_effect=HTTPException(401)))
+    req = SimpleNamespace(headers={"x-room-key": "dummy"})
+    with pytest.raises(HTTPException):
+        run(p.legacy_access(req))
+    req.headers["x-api-key"]="fixture"
+    pool=SimpleNamespace(fetchval=AsyncMock(return_value=False))
+    monkeypatch.setattr(p,"get_pool",AsyncMock(return_value=pool))
+    with pytest.raises(HTTPException):
+        run(p.legacy_access(req))
+    pool.fetchval.return_value=True
+    assert run(p.legacy_access(req)).status_code==204
