@@ -53,6 +53,9 @@ ALLOWED_VIDEO_EXT = {".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v"}
 ALLOWED_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 ALLOWED_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".m4a", ".flac", ".opus", ".webm"}
 # Без корректного типа браузер получает octet-stream и <audio> молча не играет.
+# Ролики, которые чат проигрывает сам (<video>). Ключ — расширение.
+VIDEO_CONTENT_TYPE = {".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"}
+VIDEO_PLAYBACK_MAX_MB = 50
 AUDIO_CONTENT_TYPE = {
     ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
     ".m4a": "audio/mp4", ".flac": "audio/flac", ".opus": "audio/ogg",
@@ -278,6 +281,21 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
             except Exception as e:
                 logger.warning("frame upload failed key=%s err=%s", key, e)
 
+        # Сам ролик тоже храним — иначе в чате его нельзя проиграть (03.12, владелец:
+        # агент прислал MP4, а в комнате видны только кадры). Только короткие ролики:
+        # раздача /frame отдаёт файл целиком, без докачки по диапазонам.
+        video_url = None
+        if bytes_written <= VIDEO_PLAYBACK_MAX_MB * 1024 * 1024:
+            ext = Path(safe_name).suffix.lower()
+            if ext in VIDEO_CONTENT_TYPE:
+                vkey = f"video/{media_id}/original{ext}"
+                try:
+                    get_s3().fput_object(MEDIA_BUCKET, vkey, tmp_path,
+                                         content_type=VIDEO_CONTENT_TYPE[ext])
+                    video_url = f"/api/media/frame/{vkey}"
+                except Exception as e:
+                    logger.warning("video original upload failed key=%s err=%s", vkey, e)
+
         # Vision stage — multi-provider анализ «механики» видео.
         # Owner-mandate 2026-05-24: «дать возможность механики, а не картинок» +
         # per-tenant external keys (PR #52): сначала пытаемся ключами owner'а
@@ -339,6 +357,7 @@ async def upload_video(request: Request, file: UploadFile = File(...)):
             "transcript_duration_ms": analysis.get("transcript_duration_ms"),
             "frames": frame_records,
             "frames_count": len(frame_records),
+            "url": video_url,
             "mechanics_summary": vision_result.get("mechanics_summary") or None,
             "vision_provider": vision_result.get("model") if vision_result.get("mechanics_summary") else None,
             "vision_provider_source": vision_result.get("provider_source") if vision_result.get("mechanics_summary") else None,
@@ -625,7 +644,8 @@ async def get_frame(key: str):
     # независимые копии расходятся молча — приём начинает принимать формат,
     # который раздача отдаёт как octet-stream, и плеер просто не играет.
     if ctype is None:
-        ctype = AUDIO_CONTENT_TYPE.get("." + ext, "application/octet-stream")
+        ctype = ((VIDEO_CONTENT_TYPE.get("." + ext) if key.startswith("video/") else None)
+                 or AUDIO_CONTENT_TYPE.get("." + ext, "application/octet-stream"))
 
     def _stream():
         try:
