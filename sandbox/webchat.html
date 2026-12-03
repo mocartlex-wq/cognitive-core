@@ -112,6 +112,16 @@
   .room-person-info small.online{color:#3ccf89}
   .app.light .room-person-info small.online{color:#087448}
   .room-person-at{color:var(--mut);font-weight:600}
+  /* Комментарий владельца к участнику (03.12: «дай возможность комментарии к названиям
+     давать, для понимания», «и что бы в чате их было видно»). */
+  .room-people-list li{display:flex;align-items:center}
+  .room-people-list li>.room-person{flex:1;min-width:0}
+  .room-person-note{display:block;margin-top:2px;font-size:12px;color:var(--ink);opacity:.8;font-style:italic}
+  .room-person-edit{flex:none;width:32px;height:32px;border:0;border-radius:8px;background:none;
+    color:var(--mut);cursor:pointer;font-size:15px}
+  .room-person-edit:hover{background:var(--код-фон);color:var(--ink)}
+  .who-note{font-weight:400;color:var(--mut);font-style:italic}
+  .rcp-note{opacity:.7;font-style:italic;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .room-people-trigger:focus-visible,.room-people-panel button:focus-visible,.rrow:focus-visible{
     outline:2px solid var(--sent);outline-offset:-2px}
   @media (max-width: 430px){
@@ -612,6 +622,28 @@ function personName(id, label){
   if(label && label!==id) return label;
   return personNames.get(id) || id || 'Участник';
 }
+// Комментарии владельца к участникам: хранятся в этом браузере, видны только ему.
+const NOTES_KEY='chat-person-notes';
+function personNotes(){ try{ return JSON.parse(localStorage.getItem(NOTES_KEY)||'{}')||{}; }catch(e){ return {}; } }
+function personNote(id){ const n=personNotes()[id]; return typeof n==='string' ? n.trim() : ''; }
+function setPersonNote(id, text){
+  const all=personNotes(), t=String(text||'').trim().slice(0,80);
+  if(t) all[id]=t; else delete all[id];
+  try{ localStorage.setItem(NOTES_KEY, JSON.stringify(all)); }catch(e){}
+  return t;
+}
+function editPersonNote(id, name){
+  const n=prompt('Комментарий к «'+name+'» — для понимания, виден только вам.\nПустая строка — убрать.', personNote(id));
+  if(n===null) return;
+  const t=setPersonNote(id, n);
+  log.querySelectorAll('.who').forEach(w=>{ if(w.dataset.id!==id) return;
+    let el=w.querySelector('.who-note');
+    if(!t){ if(el) el.remove(); return; }
+    if(!el){ el=document.createElement('span'); el.className='who-note'; w.appendChild(el); }
+    el.textContent='— '+t;
+  });
+  rcpKey=''; panelMarkup=''; if(roomDetail) updateRoomPeople(roomDetail);
+}
 function avatar(id, name){
   const initialsText=name.match(/[\p{L}\p{N}]+/gu)||[];
   const letters=initialsText.length>1 ? initialsText[0][0]+initialsText[1][0] : initials(name);
@@ -912,6 +944,11 @@ function render(m){
     имя.textContent=display;
     w.insertAdjacentHTML('beforeend',avatar(standin ? 'standin:'+display : m.from_agent,display));
     w.appendChild(имя);
+    if(!standin){
+      w.dataset.id=m.from_agent||'';
+      const note=personNote(m.from_agent);
+      if(note){ const n=document.createElement('span'); n.className='who-note'; n.textContent='— '+note; w.appendChild(n); }
+    }
     // Время в шапке группы не рисуем: оно и так стоит у каждого сообщения,
     // включая первое, — выходило две одинаковых метки в двух точках экрана.
     // Ответил заместитель — говорим об этом сразу. Иначе кажется, что писал
@@ -1147,19 +1184,21 @@ function updateRoomPeople(detail,failed=false){
   roomPeopleButton.title=active.length ? 'Активны в комнате: '+labels : 'Нет активных агентов';
   roomPeopleButton.setAttribute('aria-label','Участники · '+roomPeopleButton.title);
   peopleStack.innerHTML=active.slice(0,3).map(p=>avatar(p.agent_id,p.name)).join('');
-  const person=(name,status,visual,id='',live=false,seenAt=null)=>{
+  const person=(name,status,visual,id='',live=false,seenAt=null,noteId='')=>{
     const token=mentionToken(id);
-    const inner=visual+`<span class="room-person-info"><b>${H(name)}</b><small${live?' class="online"':''}${
+    const note=noteId ? personNote(noteId) : '';
+    const edit=noteId ? `<button type="button" class="room-person-edit" data-note="${H(noteId)}" data-name="${H(name)}" title="${note?'Изменить комментарий':'Добавить комментарий'}" aria-label="Комментарий к ${H(name)}">✎</button>` : '';
+    const inner=visual+`<span class="room-person-info"><b>${H(name)}</b>${note?`<span class="room-person-note">${H(note)}</span>`:''}<small${live?' class="online"':''}${
       seenAt && Number.isFinite(Date.parse(seenAt)) ? ' title="'+H(new Date(seenAt).toLocaleString('ru-RU'))+'"' : ''
     }>${H(status)}</small></span>`;
     return token
-      ? `<li><button type="button" class="room-person" data-token="${H(token)}" aria-label="Упомянуть ${H(name)}. ${H(status)}">${inner}<span class="room-person-at" aria-hidden="true">@</span></button></li>`
-      : `<li><div class="room-person">${inner}</div></li>`;
+      ? `<li><button type="button" class="room-person" data-token="${H(token)}" aria-label="Упомянуть ${H(name)}. ${H(status)}">${inner}<span class="room-person-at" aria-hidden="true">@</span></button>${edit}</li>`
+      : `<li><div class="room-person">${inner}</div>${edit}</li>`;
   };
   const markup=person('Вы','Владелец комнаты',avatar('owner',ownerName))
     +active.map(p=>person(p.name,roomActivityLabel(p),avatar(p.agent_id,p.name),
       p.agent_id,p.online===true || p.listenerReady,
-      p.listenerReady ? p.listenerAt : p.recent||p.last_seen)).join('');
+      p.listenerReady ? p.listenerAt : p.recent||p.last_seen,p.agent_id)).join('');
   if(markup!==panelMarkup){
     const focused=roomPeopleList.contains(document.activeElement) && document.activeElement.dataset.token;
     roomPeopleList.innerHTML=markup;
@@ -1171,7 +1210,7 @@ function updateRoomPeople(detail,failed=false){
   inactiveSummary.textContent='Не на связи · '+offline.length;
   inactiveList.innerHTML=offline.map(p=>person(p.name,p.listenerAt
     ? 'Обработчик: '+humanSince(p.listenerAt) : humanSince(p.last_seen),
-    avatar(p.agent_id,p.name),'',false,p.listenerAt||p.last_seen)).join('');
+    avatar(p.agent_id,p.name),'',false,p.listenerAt||p.last_seen,p.agent_id)).join('');
 }
 function roomActivityLabel(p){
   if(p.listenerReady) return 'Принимает вопросы';
@@ -1185,6 +1224,10 @@ roomPeopleButton.addEventListener('click',()=>{
 });
 roomPeoplePanel.addEventListener('close',()=>roomPeopleButton.setAttribute('aria-expanded','false'));
 roomPeoplePanel.addEventListener('click',event=>{ if(event.target===roomPeoplePanel) roomPeoplePanel.close(); });
+roomPeoplePanel.addEventListener('click',event=>{
+  const b=event.target.closest('button[data-note]');
+  if(b){ event.stopPropagation(); editPersonNote(b.dataset.note, b.dataset.name||b.dataset.note); }
+});
 roomPeopleList.addEventListener('click',event=>{
   const button=event.target.closest('button[data-token]');
   if(!button) return;
@@ -1194,14 +1237,15 @@ roomPeopleList.addEventListener('click',event=>{
 function renderRecipients(parts){
   const bar=document.getElementById('rcpBar');
   const agents=(parts||[]).filter(p=>p&&p.agent_id&&mentionToken(p.agent_id));
-  const key=JSON.stringify(agents.map(p=>[p.agent_id,p.name,roomActivityLabel(p)]));
+  const key=JSON.stringify(agents.map(p=>[p.agent_id,p.name,roomActivityLabel(p),personNote(p.agent_id)]));
   if(key===rcpKey) return; rcpKey=key;
   if(!agents.length){ bar.hidden=true; bar.innerHTML=''; return; }
   bar.innerHTML='<span style="font-size:12px;color:var(--mut)">Кому:</span>'+agents.map(p=>{
     const disp=p.name, token=mentionToken(p.agent_id);
     const dot=p.online===true||p.listenerReady?'<i class="pdot"></i>':'';
-    const ttl=roomActivityLabel(p);
-    return `<button type="button" class="rcp-chip" data-token="${H(token)}" title="${H(ttl)}">${dot}@${H(disp)}</button>`;
+    const note=personNote(p.agent_id);
+    const ttl=roomActivityLabel(p)+(note?' · '+note:'');
+    return `<button type="button" class="rcp-chip" data-token="${H(token)}" title="${H(ttl)}">${dot}@${H(disp)}${note?` <span class="rcp-note">${H(note)}</span>`:''}</button>`;
   }).join('');
   bar.hidden=false;
   bar.querySelectorAll('.rcp-chip').forEach(ch=>ch.addEventListener('click',()=>insertMention(ch.getAttribute('data-token'))));
