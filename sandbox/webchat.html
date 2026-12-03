@@ -526,6 +526,7 @@
     #vRooms{grid-column:1;grid-row:1;min-width:0;border-right:1px solid var(--кромка);background:var(--поле)}
     #vChat{grid-column:2;grid-row:1;min-width:0}
     .app.rooms-hidden > #vRooms{display:none!important}
+    .app:not(.chat-float) > #vChat{container:room-lane / inline-size}
     #vRooms .layout-action,.app.rooms-hidden:not(.chat-float) #showRooms,
     .app.rooms-hidden #showRoomsFromFloatNotice,.layout-reset.sheet-btn{display:block}
     .float-command.layout-action{min-height:34px}
@@ -581,6 +582,13 @@
      шире, список комнат шире, колонка чтения та же. */
   @media (min-width: 1600px){
     .app{--rooms-default-width:360px;max-width:1680px}
+  }
+  @container room-lane (max-width:640px){
+    .chat-head{gap:6px}
+    .chat-head .peer{gap:8px}
+    .room-people-trigger .people-trigger-copy small{display:none}
+    .msg-act{font-size:0;padding:0 6px}
+    .msg-act::first-letter{font-size:13px}
   }
 
   .float-command{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
