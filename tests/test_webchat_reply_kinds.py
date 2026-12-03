@@ -1,6 +1,5 @@
 """Ответ / мнение / поправка / уточнение и вопрос с вариантами (владелец 03.12)."""
 import json
-import re
 import shutil
 import subprocess
 import tempfile
