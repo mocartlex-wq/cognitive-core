@@ -91,12 +91,6 @@
     background:var(--chatbg);color:var(--ink);box-shadow:-16px 0 48px rgba(0,0,0,.24)}
   .room-people-panel[open]{display:flex;flex-direction:column}
   .room-people-panel::backdrop{background:rgba(7,12,25,.38)}
-  /* На широком экране панель «Участники» встаёт сбоку, а не поверх: раньше она
-     закрывала правый край поля ввода и кнопку отправки (скрин владельца 03.12). */
-  @media (min-width:1280px){
-    html.люди-сбоку #vChat{margin-right:var(--room-people-width)}
-    html.люди-сбоку .room-people-panel{box-shadow:none}
-  }
   .people-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;
     padding-top:calc(8px + env(safe-area-inset-top,0px));border-bottom:1px solid var(--кромка)}
   .people-panel-head h2{margin:0;font-size:19px}
@@ -519,16 +513,30 @@
      От 900 точек: слева список комнат, справа переписка. Вкладки прячем — они
      телефонная вещь, на ноутбуке их место занимает сама раскладка. Ширину
      держим 1440: это MacBook 13 целиком и MacBook 15 с ровными полями. */
+  .layout-action,.float-command.layout-action,.room-separator,.layout-reset.sheet-btn{display:none}
   @media (min-width: 900px){
-    .app{max-width:1440px;display:grid;grid-template-columns:320px 1fr;
+    .app{--rooms-default-width:320px;max-width:1440px;display:grid;
+      grid-template-columns:var(--rooms-track,var(--rooms-default-width)) minmax(0,1fr) var(--people-track,0px);
       grid-template-rows:100%;height:100vh;height:100dvh;
       border-left:1px solid var(--кромка);border-right:1px solid var(--кромка)}
     .app > .view{display:flex!important}
     /* grid-row обязателен: в DOM #vChat идёт первым, и без явной строки
        авто-размещение уносило #vRooms во вторую строку грида — под экран
        (владелец на 1920×1080 видел пустую чёрную колонку вместо комнат). */
-    #vRooms{grid-column:1;grid-row:1;border-right:1px solid var(--кромка);background:var(--поле)}
+    #vRooms{grid-column:1;grid-row:1;min-width:0;border-right:1px solid var(--кромка);background:var(--поле)}
     #vChat{grid-column:2;grid-row:1;min-width:0}
+    .app.rooms-hidden > #vRooms{display:none!important}
+    #vRooms .layout-action,.app.rooms-hidden:not(.chat-float) #showRooms,
+    .app.rooms-hidden #showRoomsFromFloatNotice,.layout-reset.sheet-btn{display:block}
+    .float-command.layout-action{min-height:34px}
+    .room-separator{grid-row:1;position:relative;align-self:stretch;width:10px;z-index:12;cursor:col-resize;
+      touch-action:none;border-radius:4px;color:var(--mut)}
+    .room-separator::before{content:"";position:absolute;inset:calc(50% - 18px) 4px auto;height:36px;
+      border-radius:2px;background:currentColor;opacity:.65}
+    .room-separator:is(:hover,:focus-visible,.dragging){background:var(--код-фон);color:var(--sent)}
+    .room-separator:focus-visible{outline:2px solid var(--sent);outline-offset:-2px}
+    .room-resizing{user-select:none;cursor:col-resize}
+    .app:not(.rooms-hidden) > #roomsSeparator{display:block;grid-column:1;justify-self:end;margin-inline-end:-5px}
     /* Профиль на широком экране — накладкой поверх переписки, а не третьей
        вкладкой: заходят туда редко, а место отнимал бы постоянно. */
     #vProfile{position:fixed;inset:0;z-index:60;max-width:520px;margin:auto;height:auto;
@@ -555,7 +563,10 @@
     #vRooms .vhead b{font-size:17px}
   }
   @media (min-width: 1280px){
-    .app{grid-template-columns:340px 1fr}
+    .app{--rooms-default-width:340px}
+    .app.people-docked > .room-people-panel{position:relative;inset:auto;grid-column:3;grid-row:1;
+      width:100%;min-width:0;box-shadow:none}
+    .app.people-docked > #peopleSeparator{display:block;grid-column:3;justify-self:start;margin-inline-start:-5px}
     /* Колонка шире (владелец про поля сбоку: «делай как лучше»). Ширину
        ленты поднимаем до 1040, но сам пузырь остаётся не шире 800 — читаем
        мы строку, а не панель, и за 800 точками строка уходит под сотню
@@ -569,7 +580,7 @@
      точек чёрного поля с каждой стороны — экран выглядел незанятым. Панель
      шире, список комнат шире, колонка чтения та же. */
   @media (min-width: 1600px){
-    .app{max-width:1680px;grid-template-columns:360px 1fr}
+    .app{--rooms-default-width:360px;max-width:1680px}
   }
 
   .float-command{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
@@ -654,6 +665,8 @@
   <section class="view chat-head-view active" id="vChat">
     <header class="vhead chat-head">
       <button class="back" id="toRooms" title="К комнатам">‹</button>
+      <button class="float-command layout-action" id="showRooms" type="button" aria-controls="vRooms"
+        title="Показать комнаты" aria-label="Показать комнаты">Комнаты</button>
       <div class="peer">
         <div class="ava" id="chatAva">🧠</div>
         <div class="ttl"><b id="chatName">Чат</b><small id="roomPeopleCount"></small><small id="chatStatus"></small><small class="float-mode" id="chatFloatMode" hidden></small></div>
@@ -671,7 +684,7 @@
         <button class="float-command" id="collapseChatFloat" type="button" aria-expanded="true">Свернуть</button>
         <button class="float-command" id="returnChatFloat" type="button">Вернуть</button>
       </div>
-      <button class="hbtn" id="roomInfo" title="Настройки комнаты" type="button">⋯</button>
+      <button class="hbtn" id="roomInfo" title="Настройки комнаты" aria-label="Настройки комнаты" type="button">⋯</button>
     </header>
     <div id="log"><div class="empty">Загрузка…</div></div>
     <!-- Чипы «кому писать» — по одному на участника-агента (перенесено из room.html) -->
@@ -695,15 +708,23 @@
     <strong id="chatFloatRoom"></strong>
     <p id="chatFloatNoticeText">Чат открыт поверх окон</p>
     <p id="chatFloatHint" hidden>Можно свернуть браузер или перейти на другую вкладку. Закрытие вкладки закроет плавающее окно.</p>
+    <button class="float-command layout-action" id="showRoomsFromFloatNotice" type="button"
+      aria-controls="vRooms">Показать комнаты</button>
     <button class="float-command" id="returnChatFromTab" type="button">Вернуть чат</button>
   </div>
 
   <!-- КОМНАТЫ -->
   <section class="view" id="vRooms">
     <header class="vhead"><b>Комнаты</b><span class="spring"></span>
+      <button class="float-command layout-action" id="hideRooms" type="button" aria-controls="vRooms"
+        title="Скрыть комнаты" aria-label="Скрыть комнаты">Скрыть</button>
       <button class="hbtn" id="newRoom" title="Новая комната" type="button">＋</button></header>
     <div class="rlist" id="rlist"><div class="empty">Загрузка…</div></div>
   </section>
+  <div class="room-separator" id="roomsSeparator" tabindex="0" role="separator" aria-orientation="vertical"
+    aria-label="Ширина списка комнат" aria-controls="vRooms" title="Ширина списка комнат"></div>
+  <div class="room-separator" id="peopleSeparator" tabindex="0" role="separator" aria-orientation="vertical"
+    aria-label="Ширина списка участников" aria-controls="roomPeoplePanel" title="Ширина списка участников"></div>
 
   <!-- ПРОФИЛЬ -->
   <section class="view" id="vProfile">
@@ -1045,10 +1066,13 @@ function fmtShort(iso){
 const views = ['vChat','vRooms','vProfile'];
 function go(id){
   if(id!=='vChat') restoreChatFloat(false);
-  if(id!=='vChat' && roomPeoplePanel.open) roomPeoplePanel.close();
+  if(id!=='vChat') closeRoomPeople();
   views.forEach(v=>(v==='vChat'?roomView:document.getElementById(v)).classList.toggle('active', v===id));
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.getAttribute('data-v')===id));
-  if(id==='vChat' && roomId) log.scrollTop=log.scrollHeight;
+  if(id==='vChat' && roomId){
+    restorePeopleDock();
+    log.scrollTop=log.scrollHeight;
+  }
 }
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>go(t.getAttribute('data-v'))));
 document.getElementById('toRooms').addEventListener('click',()=>go('vRooms'));
@@ -1523,6 +1547,7 @@ function updateRoomPeople(detail,failed=false){
     if(markup!==panelMarkup) { replacePeople(roomPeopleList,markup); panelMarkup=markup; }
     if(nextInactive!==inactiveMarkup) { replacePeople(inactiveList,nextInactive); inactiveMarkup=nextInactive; }
   }
+  restorePeopleDock();
   updateComposer();
 }
 function replacePeople(list,markup){
@@ -1617,28 +1642,180 @@ function roomActivityLabel(p){
   if(p.online===true) return 'На связи';
   return humanSince(p.recent).replace(/^был\(а\)/,'Писал(а)');
 }
-roomPeopleButton.addEventListener('click',()=>{
-  if(roomDetail===null) return;
-  const ownerDocument=roomPeoplePanel.ownerDocument;
-  if(ownerDocument.defaultView.matchMedia('(min-width:1280px)').matches){
-    roomPeoplePanel.show(); ownerDocument.documentElement.classList.add('люди-сбоку');
+const chatLayoutKey='chat-layout-v1';
+const desktopRooms=matchMedia('(min-width: 900px)');
+const desktopPeople=matchMedia('(min-width: 1280px)');
+const splitPanels={
+  rooms:{el:document.getElementById('roomsSeparator'), min:240, max:480, direction:1},
+  people:{el:document.getElementById('peopleSeparator'), min:300, max:520, direction:-1}
+};
+const hideRoomsButton=document.getElementById('hideRooms');
+const showRoomsButton=document.getElementById('showRooms');
+const showRoomsFromFloatNotice=document.getElementById('showRoomsFromFloatNotice');
+const minimumChatWidth=480;
+const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
+function readChatLayout(){
+  let saved;
+  try { saved=JSON.parse(localStorage.getItem(chatLayoutKey)); } catch {}
+  const width=side=>Number.isFinite(saved?.[side])
+    ? clamp(Math.round(saved[side]),splitPanels[side].min,splitPanels[side].max) : null;
+  return {rooms:width('rooms'),people:width('people'),roomsHidden:saved?.roomsHidden===true,
+    peopleOpen:saved?.peopleOpen===true};
+}
+let chatLayout=readChatLayout();
+function saveChatLayout(){
+  try { localStorage.setItem(chatLayoutKey,JSON.stringify(chatLayout)); } catch {}
+}
+function fitChatLayout(){
+  const roomsVisible=desktopRooms.matches && !chatLayout.roomsHidden;
+  const peopleVisible=desktopPeople.matches && app.classList.contains('people-docked');
+  app.classList.toggle('rooms-hidden',!roomsVisible && desktopRooms.matches);
+  if(!desktopRooms.matches) return;
+  const budget=app.clientWidth-minimumChatWidth;
+  const styles=getComputedStyle(app);
+  const roomsDefault=parseInt(styles.getPropertyValue('--rooms-default-width'),10);
+  const peopleDefault=parseInt(styles.getPropertyValue('--room-people-width'),10);
+  const roomsWidth=roomsVisible
+    ? clamp(chatLayout.rooms??roomsDefault,splitPanels.rooms.min,
+      Math.min(splitPanels.rooms.max,budget-(peopleVisible?splitPanels.people.min:0))) : 0;
+  const peopleWidth=peopleVisible
+    ? clamp(chatLayout.people??peopleDefault,splitPanels.people.min,Math.min(splitPanels.people.max,budget-roomsWidth)) : 0;
+  const updateSplit=(side,width,other)=>{
+    const {el,min,max}=splitPanels[side];
+    app.style.setProperty('--'+side+'-track',width+'px');
+    el.setAttribute('aria-valuemin',min);
+    el.setAttribute('aria-valuemax',Math.min(max,budget-other));
+    el.setAttribute('aria-valuenow',width);
+    el.setAttribute('aria-valuetext',width+' пикселей');
+  };
+  updateSplit('rooms',roomsWidth,peopleWidth);
+  updateSplit('people',peopleWidth,roomsWidth);
+}
+for(const [side,{el,direction}] of Object.entries(splitPanels)){
+  const applyWidth=value=>{
+    const min=Number(el.getAttribute('aria-valuemin')), max=Number(el.getAttribute('aria-valuemax'));
+    chatLayout[side]=clamp(Math.round(value),min,max);
+    fitChatLayout();
+  };
+  let drag=null;
+  el.addEventListener('pointerdown',event=>{
+    if(event.button!==0 || !event.isPrimary) return;
+    el.focus({preventScroll:true});
+    drag={id:event.pointerId,x:event.clientX,width:Number(el.getAttribute('aria-valuenow')),
+      preference:chatLayout[side]};
+    el.setPointerCapture(event.pointerId);
+    app.classList.add('room-resizing');
+    el.classList.add('dragging');
+    event.preventDefault();
+  });
+  el.addEventListener('pointermove',event=>{
+    if(event.pointerId!==drag?.id) return;
+    if(event.clientX===drag.x && chatLayout[side]===drag.preference) return;
+    applyWidth(drag.width+(event.clientX-drag.x)*direction);
+  });
+  el.addEventListener('lostpointercapture',event=>{
+    if(event.pointerId!==drag?.id) return;
+    drag=null;
+    app.classList.remove('room-resizing');
+    el.classList.remove('dragging');
+    saveChatLayout();
+  });
+  el.addEventListener('pointercancel',event=>{
+    if(event.pointerId!==drag?.id) return;
+    chatLayout[side]=drag.preference;
+    fitChatLayout();
+  });
+  el.addEventListener('keydown',event=>{
+    const width=Number(el.getAttribute('aria-valuenow'));
+    const values={ArrowLeft:width-16*direction,ArrowRight:width+16*direction,Home:0,End:Infinity};
+    if(!Object.hasOwn(values,event.key)) return;
+    event.preventDefault();
+    applyWidth(values[event.key]);
+    saveChatLayout();
+  });
+}
+function setRoomsHidden(hidden){
+  chatLayout.roomsHidden=hidden;
+  saveChatLayout();
+  fitChatLayout();
+  (hidden ? (floatNotice.hidden?showRoomsButton:showRoomsFromFloatNotice) : hideRoomsButton).focus();
+}
+hideRoomsButton.addEventListener('click',()=>setRoomsHidden(true));
+showRoomsButton.addEventListener('click',()=>setRoomsHidden(false));
+showRoomsFromFloatNotice.addEventListener('click',()=>setRoomsHidden(false));
+function canDockPeople(){
+  return desktopPeople.matches && roomPeoplePanel.ownerDocument===document &&
+    roomView.classList.contains('active') && !app.classList.contains('chat-float');
+}
+function openRoomPeople(restoreFocus=false){
+  if(roomPeopleButton.hidden || roomPeoplePanel.open) return;
+  const focused=restoreFocus ? document.activeElement : null;
+  if(canDockPeople()){
+    app.classList.add('people-docked');
+    fitChatLayout();
+    roomPeoplePanel.show();
   }else roomPeoplePanel.showModal();
   roomPeopleButton.setAttribute('aria-expanded','true');
+  if(focused && focused!==document.body) focused.focus({preventScroll:true});
+}
+function restorePeopleDock(){
+  if(chatLayout.peopleOpen && canDockPeople() && roomDetail) openRoomPeople(true);
+}
+function updateChatLayout(){
+  if(app.classList.contains('people-docked') && !canDockPeople()) closeRoomPeople();
+  if(roomPeoplePanel.open && roomPeoplePanel.matches(':modal') && canDockPeople()){
+    closeRoomPeople();
+    openRoomPeople();
+  }
+  fitChatLayout();
+  restorePeopleDock();
+}
+function resetChatLayout(){
+  try { localStorage.removeItem(chatLayoutKey); } catch {}
+  chatLayout={rooms:null,people:null,roomsHidden:false,peopleOpen:false};
+  closeRoomPeople();
+  fitChatLayout();
+}
+window.addEventListener('resize',updateChatLayout);
+fitChatLayout();
+roomPeopleButton.addEventListener('click',()=>{
+  if(roomDetail===null) return;
+  if(canDockPeople()){
+    chatLayout.peopleOpen=!roomPeoplePanel.open;
+    saveChatLayout();
+  }
+  if(roomPeoplePanel.open) closeRoomPeople();
+  else openRoomPeople();
+});
+roomPeoplePanel.querySelector('form[method="dialog"]').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(app.classList.contains('people-docked')){
+    chatLayout.peopleOpen=false;
+    saveChatLayout();
+  }
+  closeRoomPeople();
 });
 roomPeoplePanel.addEventListener('close',()=>{
   if(!roomPeoplePanel.open){
+    if(app.classList.contains('people-docked')){
+      chatLayout.peopleOpen=false;
+      saveChatLayout();
+    }
     finishPersonNote(false,false);
     clearPeopleSidebar();
   }
 });
 function clearPeopleSidebar(){
   roomPeopleButton.setAttribute('aria-expanded','false');
-  roomPeoplePanel.ownerDocument.documentElement.classList.remove('люди-сбоку');
+  if(app.classList.contains('people-docked')){
+    app.classList.remove('people-docked');
+    fitChatLayout();
+  }
 }
 function closeRoomPeople(){
   finishPersonNote(false,false);
-  if(roomPeoplePanel.open) roomPeoplePanel.close();
   clearPeopleSidebar();
+  if(roomPeoplePanel.open) roomPeoplePanel.close();
 }
 function beginPersonNote(button){
   if(personNoteEditor) { personNoteEditor.input.focus(); return; }
@@ -1671,7 +1848,9 @@ function finishPersonNote(save, focus){
   if(save) updatePersonNoteLabels(id,setPersonNote(id,input.value));
   if(roomDetail) updateRoomPeople(roomDetail);
 }
-roomPeoplePanel.addEventListener('click',event=>{ if(event.target===roomPeoplePanel) roomPeoplePanel.close(); });
+roomPeoplePanel.addEventListener('click',event=>{
+  if(event.target===roomPeoplePanel && roomPeoplePanel.matches(':modal')) closeRoomPeople();
+});
 roomPeoplePanel.addEventListener('click',event=>{
   const b=event.target.closest('button[data-note]');
   if(b) beginPersonNote(b);
@@ -1679,7 +1858,7 @@ roomPeoplePanel.addEventListener('click',event=>{
 roomPeoplePanel.addEventListener('click',event=>{
   const button=event.target.closest('button[data-token]');
   if(!button) return;
-  closeRoomPeople();
+  if(!app.classList.contains('people-docked')) closeRoomPeople();
   insertMention(button.dataset.token);
 });
 roomPeoplePanel.addEventListener('change',async event=>{
@@ -2266,9 +2445,15 @@ async function openRoomSettings(id){
     '<button class="sheet-btn" id="stRename">✏️ Переименовать</button>'+
     '<div style="margin:16px 0 4px;font-size:13px;color:var(--mut)">Участники</div>'+partHtml+
     '<button class="sheet-btn" id="stAddAgent">＋ Добавить агента</button>'+
+    '<button class="sheet-btn layout-reset" id="stResetLayout">Сбросить вид</button>'+
     '<button class="sheet-btn danger" id="stDelete">Удалить комнату</button>'+
     '<button class="sheet-btn" id="stClose">Закрыть</button>');
   document.getElementById('stClose').onclick=closeSheet;
+  document.getElementById('stResetLayout').onclick=()=>{
+    resetChatLayout();
+    closeSheet();
+    document.getElementById('roomInfo').focus();
+  };
   sheetCard.querySelectorAll('.toggle[data-ar]').forEach(t=>t.addEventListener('click',async ()=>{
     const aid=t.getAttribute('data-ar'), on=!t.classList.contains('on'); t.classList.toggle('on',on);
     try{ const r=await fetch(`/user/rooms/${id}/participants/${encodeURIComponent(aid)}/auto-respond`,
@@ -2397,6 +2582,7 @@ function restoreChatFloat(focus){
   floatMode.hidden=true;
   floatNotice.hidden=true;
   if(detached && !detached.closed) detached.close();
+  updateChatLayout();
   приИзмененииШирины();
   if(focus){
     updateComposer();
@@ -2433,6 +2619,7 @@ function placeChatFloat(pip){
   floatHint.hidden=!pip;
   floatNoticeText.textContent=pip?'Чат открыт поверх окон':'Чат открыт в компактной панели';
   floatNotice.hidden=false;
+  fitChatLayout();
   (pip||window).requestAnimationFrame(()=>{
     log.scrollTop=atEnd?log.scrollHeight:previousTop;
     updateComposer();
