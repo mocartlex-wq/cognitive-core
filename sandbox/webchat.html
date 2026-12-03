@@ -181,6 +181,7 @@
   .dots i{width:7px;height:7px;border-radius:50%;background:#8e8e93;display:block;animation:tp 1.3s infinite}
   .dots i:nth-child(2){animation-delay:.2s} .dots i:nth-child(3){animation-delay:.4s}
   @keyframes tp{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+  .media-video{display:block;max-width:min(480px,100%);max-height:360px;border-radius:12px;margin:6px 0;background:#000}
   .media-link{color:inherit;text-decoration:underline;font-weight:600;opacity:.95}
   .media-img{max-width:222px;max-height:290px;border-radius:14px;display:block;margin:2px 0;cursor:pointer;background:rgba(0,0,0,.15)}
   .daysep{align-self:center;font-size:11px;color:var(--mut);margin:15px 0 7px;font-weight:600}
@@ -857,6 +858,10 @@ async function hydrateMedia(span){
       span.innerHTML='<img class="media-img" loading="lazy" alt="'+H(name)+'">';
       const img=span.querySelector('img'); img.src=info.url;
       img.addEventListener('click',()=>window.open(info.url,'_blank','noopener'));
+    } else if(info.kind==='video' && info.url){
+      // Ролик играет прямо в чате (03.12: агент присылает MP4 по поручению владельца).
+      span.innerHTML='<video class="media-video" controls loop muted playsinline preload="metadata"></video>';
+      span.querySelector('video').src=info.url;
     } else if(info.kind==='audio' && info.url){
       // Сам звук, а не только его расшифровка: Whisper молча теряет имена,
       // цифры и интонацию, и проверить его было нечем.
