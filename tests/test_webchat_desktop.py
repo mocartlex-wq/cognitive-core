@@ -83,7 +83,7 @@ def test_широкий_экран_занят():
     m = re.search(r"@media \(min-width: 1600px\)\{([^}]*\{[^}]*\})", WEBCHAT)
     assert m, "нет правила для широкого экрана"
     assert "max-width:1680px" in m.group(1)
-    assert "grid-template-columns:360px 1fr" in m.group(1)
+    assert "--rooms-default-width:360px" in m.group(1)
 
 
 def test_поля_по_бокам_не_чёрный_провал():
