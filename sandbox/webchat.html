@@ -1079,13 +1079,16 @@ const inactiveSummary=document.getElementById('roomInactiveSummary');
 const inactiveList=document.getElementById('roomInactiveList');
 const peoplePlural=new Intl.PluralRules('ru');
 const roomActivityWindowMs=5*60*1000;
-let roomDetail=null, panelMarkup='';
+const roomListenerWindowMs=180*1000;
+const roomListenerIds=new Set(['qwen','deepseek']);
+let roomDetail=null, panelMarkup='', listenerTimer=null;
 function mentionToken(id){
   // Use the member's ID so duplicate labels cannot address someone else.
   return /^[\p{L}\p{N}_][\p{L}\p{N}_.:-]*$/u.test(id) && !isMe(id) ? id : '';
 }
 function updateRoomPeople(detail,failed=false){
   roomDetail=detail;
+  clearTimeout(listenerTimer);
   const enabled=Boolean(roomId && roomId!==supportRoomId);
   roomPeopleButton.hidden=!enabled || detail===null;
   peopleStack.innerHTML='';
@@ -1111,9 +1114,20 @@ function updateRoomPeople(detail,failed=false){
   const ownerId=lastUser?.email ? 'owner:'+lastUser.email.toLowerCase() : '';
   const ownerName=lastUser?.display_name || 'Владелец';
   const members=(detail.participants||[]).filter(p=>p?.agent_id && p.agent_id!=='owner' && p.agent_id.toLowerCase()!==ownerId)
-    .map(p=>({...p,name:personName(p.agent_id,p.display_name),recent:recent.get(p.agent_id)?.iso}));
-  const active=members.filter(p=>p.online===true || p.recent);
-  const offline=members.filter(p=>p.online!==true && !p.recent);
+    .map(p=>{
+      const listenerAt=roomListenerIds.has(p.agent_id) && p.platform==='orchestra-listener' ? p.last_seen_at : null;
+      const stamp=Date.parse(listenerAt);
+      const listenerUntil=Number.isFinite(stamp) && stamp<=now ? stamp+roomListenerWindowMs : 0;
+      return {...p,name:personName(p.agent_id,p.display_name),recent:recent.get(p.agent_id)?.iso,
+        listenerAt,listenerUntil,listenerReady:listenerUntil>now};
+    });
+  const listenerExpirations=members.map(p=>p.listenerUntil).filter(until=>until>now);
+  if(listenerExpirations.length){
+    listenerTimer=setTimeout(()=>updateRoomPeople(detail),Math.min(...listenerExpirations)-now);
+  }
+  const isActive=p=>p.online===true || p.listenerReady || p.recent;
+  const active=members.filter(isActive);
+  const offline=members.filter(p=>!isActive(p));
   renderRecipients(active);
   const count=members.length+1;
   const noun={one:'участник',few:'участника',many:'участников',other:'участников'}[peoplePlural.select(count)];
@@ -1136,7 +1150,8 @@ function updateRoomPeople(detail,failed=false){
   };
   const markup=person('Вы','Владелец комнаты',avatar('owner',ownerName))
     +active.map(p=>person(p.name,roomActivityLabel(p),avatar(p.agent_id,p.name),
-      p.agent_id,p.online===true,p.recent||p.last_seen)).join('');
+      p.agent_id,p.online===true || p.listenerReady,
+      p.listenerReady ? p.listenerAt : p.recent||p.last_seen)).join('');
   if(markup!==panelMarkup){
     const focused=roomPeopleList.contains(document.activeElement) && document.activeElement.dataset.token;
     roomPeopleList.innerHTML=markup;
@@ -1146,10 +1161,12 @@ function updateRoomPeople(detail,failed=false){
   }
   roomPeopleInactive.hidden=!offline.length;
   inactiveSummary.textContent='Не на связи · '+offline.length;
-  inactiveList.innerHTML=offline.map(p=>person(p.name,humanSince(p.last_seen),
-    avatar(p.agent_id,p.name),'',false,p.last_seen)).join('');
+  inactiveList.innerHTML=offline.map(p=>person(p.name,p.listenerAt
+    ? 'Обработчик: '+humanSince(p.listenerAt) : humanSince(p.last_seen),
+    avatar(p.agent_id,p.name),'',false,p.listenerAt||p.last_seen)).join('');
 }
 function roomActivityLabel(p){
+  if(p.listenerReady) return 'Принимает вопросы';
   if(p.online===true) return 'На связи';
   return humanSince(p.recent).replace(/^был\(а\)/,'Писал(а)');
 }
@@ -1174,7 +1191,7 @@ function renderRecipients(parts){
   if(!agents.length){ bar.hidden=true; bar.innerHTML=''; return; }
   bar.innerHTML='<span style="font-size:12px;color:var(--mut)">Кому:</span>'+agents.map(p=>{
     const disp=p.name, token=mentionToken(p.agent_id);
-    const dot=p.online===true?'<i class="pdot"></i>':'';
+    const dot=p.online===true||p.listenerReady?'<i class="pdot"></i>':'';
     const ttl=roomActivityLabel(p);
     return `<button type="button" class="rcp-chip" data-token="${H(token)}" title="${H(ttl)}">${dot}@${H(disp)}</button>`;
   }).join('');

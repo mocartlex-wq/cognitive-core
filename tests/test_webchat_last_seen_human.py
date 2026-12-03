@@ -83,7 +83,7 @@ class TestWiring:
 
     def test_online_still_wins(self):
         i = WEBCHAT.index("function roomActivityLabel(")
-        assert "if(p.online===true) return 'На связи'" in WEBCHAT[i:i + 120]
+        assert "if(p.online===true) return 'На связи'" in WEBCHAT[i:i + 200]
 
     def test_now_is_injectable(self):
         # Без параметра now функцию нельзя было бы проверить детерминированно.

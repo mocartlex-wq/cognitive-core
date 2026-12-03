@@ -88,6 +88,19 @@ class TestPresenceMapping:
         assert p["last_seen"] is None
 
     @pytest.mark.asyncio
+    async def test_listener_room_signal_is_separate_from_agent_presence(self):
+        seen = datetime(2026, 12, 3, 8, 47, tzinfo=timezone.utc)
+        d = await _detail([_participant(
+            agent_id="qwen", platform="orchestra-listener", last_seen_at=seen,
+        )])
+        p = d["participants"][0]
+        assert p["platform"] == "orchestra-listener"
+        assert p["last_seen_at"] == seen.isoformat()
+        assert p["online"] is False
+        assert p["last_seen"] is None
+        assert "p.last_seen_at, p.platform" in SRC
+
+    @pytest.mark.asyncio
     async def test_presence_does_not_disturb_existing_fields(self):
         d = await _detail([_participant(online=True, agent_label="Память")])
         p = d["participants"][0]
@@ -127,7 +140,7 @@ class TestPresenceSQL:
 
 class TestPresenceUI:
     def test_chip_shows_dot_for_online(self):
-        assert "p.online===true?'<i class=\"pdot\"></i>':''" in WEBCHAT
+        assert "p.online===true||p.listenerReady?'<i class=\"pdot\"></i>':''" in WEBCHAT
         assert ".rcp-chip .pdot{" in WEBCHAT
 
     def test_dedup_key_includes_presence(self):
@@ -135,7 +148,7 @@ class TestPresenceUI:
         assert "[p.agent_id,p.name,roomActivityLabel(p)]" in WEBCHAT
 
     def test_presence_includes_recent_activity_without_online_badge(self):
-        assert "p.online===true || p.recent" in WEBCHAT
+        assert "p.online===true || p.listenerReady || p.recent" in WEBCHAT
         assert "m.origin==='standin'" in WEBCHAT
         assert "now-ts>roomActivityWindowMs" in WEBCHAT
 
