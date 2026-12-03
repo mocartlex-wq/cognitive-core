@@ -27,7 +27,7 @@ async def verify_api_key(request: Request) -> str:
     try:
         pool = await get_pool()
         async with pool.acquire() as conn:
-            row = await _lookup_agent_key(conn, api_key)
+            row = await lookup_db_agent_key(conn, api_key)
             if row:
                 # Update last_used_at (fire-and-forget — no need to await separately)
                 await conn.execute(
@@ -52,19 +52,21 @@ async def verify_api_key(request: Request) -> str:
     raise HTTPException(status_code=401, detail="Invalid API key")
 
 
-async def _lookup_agent_key(conn, api_key: str):
+async def lookup_db_agent_key(conn, api_key: str, *, include_owner: bool = False):
     """Look up an agent_keys row by either HMAC hash (when configured) or
     the plaintext column. Returns the row dict-like or None.
 
     The SQL guards against a missing api_key_hmac column on stock schemas
     that haven't run the (future) migration yet — falls back to a
-    plaintext-only query in that case."""
+    plaintext-only query in that case. Request owner binding explicitly on
+    routes that require the owner-aware key schema."""
+    columns = "agent_id, owner_user_id" if include_owner else "agent_id"
     if is_key_hashing_enabled():
         key_hmac = compute_key_hmac(api_key)
         try:
             return await conn.fetchrow(
-                """
-                SELECT agent_id FROM agent_keys
+                f"""
+                SELECT {columns} FROM agent_keys
                 WHERE revoked_at IS NULL
                   AND (api_key_hmac = $2 OR api_key = $1)
                 LIMIT 1
@@ -75,8 +77,8 @@ async def _lookup_agent_key(conn, api_key: str):
             # Column not yet present on this deployment — fall through.
             pass
     return await conn.fetchrow(
-        """
-        SELECT agent_id FROM agent_keys
+        f"""
+        SELECT {columns} FROM agent_keys
         WHERE api_key = $1 AND revoked_at IS NULL
         """,
         api_key,
