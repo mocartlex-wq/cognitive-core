@@ -297,7 +297,7 @@ def test_autoopen_does_not_probe_rooms():
 def test_seen_mark_is_set_where_messages_are_shown():
     """Отметка в openRoom копила бы непрочитанное, пока комната открыта."""
     src = WEBCHAT.read_text(encoding="utf-8")
-    paint = src.split("function paint(")[1][:900]
+    paint = src.split("function paint(", 1)[1].split("\n}", 1)[0]
     assert "markSeen(roomId)" in paint
 
 

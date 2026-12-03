@@ -351,11 +351,22 @@ async def scheduler_loop():
     last_daily = None
     last_weekly = None
     last_monthly = None
+    last_room_tool_cleanup = None
     last_digest_slot: int | None = None  # 0..3 (каждый 6-час слот суток)
 
     while True:
         now = datetime.now(timezone.utc)
         today = now.date()
+
+        if last_room_tool_cleanup != today:
+            try:
+                pool = await get_pool()
+                async with pool.acquire() as conn:
+                    await conn.execute("DELETE FROM room_tool_profiles WHERE expires_at <= NOW()")
+                    await conn.execute("DELETE FROM room_tool_events WHERE at < NOW() - INTERVAL '30 days'")
+                last_room_tool_cleanup = today
+            except Exception:
+                log.exception("Room tool report expiry failed")
 
         # Ежедневно в 2:00 UTC
         if last_daily != today and now.hour >= 2:

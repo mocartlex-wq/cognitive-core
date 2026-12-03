@@ -104,7 +104,7 @@
     background:var(--поле);color:var(--ink);font:inherit;font-size:22px;cursor:pointer}
   .room-people-scroll{overflow-y:auto;overscroll-behavior:contain;padding:6px 12px 20px}
   .room-people-list{list-style:none;padding:0;margin:0}
-  .room-people-inactive summary{padding:14px 10px;color:var(--mut);font-size:13px;font-weight:600;cursor:pointer}
+  .room-people-inactive>summary{padding:14px 10px;color:var(--mut);font-size:13px;font-weight:600;cursor:pointer}
   .room-people-inactive[hidden]{display:none}
   .room-people-list li{display:grid;grid-template-columns:34px minmax(0,1fr) minmax(80px,110px);
     grid-template-areas:"avatar name signature" "avatar status role";
@@ -141,6 +141,18 @@
   #roomRoleNote:not(:empty){margin-top:8px}
   .room-recipient{flex:none;padding:2px 14px 5px;color:var(--mut);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
   .room-recipient[data-warning="true"]{font-weight:650;color:var(--ink)}
+  .room-tool-report{grid-column:2/-1;min-width:0;color:var(--mut);font-size:12px;line-height:1.4}
+  .room-tool-report summary{width:fit-content;max-width:100%;padding:4px 0;cursor:pointer;font-weight:650}
+  .room-tool-report summary:hover{color:var(--ink)}
+  .room-tool-body{display:grid;gap:6px;margin:2px 0 7px;padding-left:9px;border-left:2px solid var(--кромка);
+    white-space:normal;overflow-wrap:anywhere}
+  .room-tool-body p{margin:0}
+  .room-tool-body b{color:var(--ink)}
+  .room-tool-entry{display:flex;align-items:baseline;gap:3px 8px;flex-wrap:wrap}
+  .room-tool-entry time,.room-tool-entry span{font-size:11px}
+  .room-tool-entry [data-error]{color:#ffb194}
+  .app.light .room-tool-entry [data-error]{color:#a63613}
+  .bubble .room-tool-report{margin-top:7px;padding-top:3px;border-top:1px solid var(--кромка)}
   .who-note{font-weight:400;color:var(--mut);font-style:italic}
   .rcp-note{opacity:.7;font-style:italic;max-width:14em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .room-people-trigger:focus-visible,.room-people-panel button:focus-visible,.rrow:focus-visible{
@@ -1200,7 +1212,9 @@ function render(m){
   const row=document.createElement('div');
   row.className='row '+(mine?'me':'them')+(sameSender?' grp':''); row.dataset.who=sender;
   const text=roomMessageText(m);
-  row.innerHTML='<div class="bubble">'+renderReplyText(text)+'</div>';
+  const toolDetails=roomId!==supportRoomId && !mine && !standin && roomToolAgents.has(m.from_agent) && roomToolUuid.test(m.id||'')
+    ? roomToolDetails('source',m.id,'Вызовы инструментов') : '';
+  row.innerHTML='<div class="bubble"><div class="message-copy">'+renderReplyText(text)+'</div>'+toolDetails+'</div>';
   if(m.id && roomId!==supportRoomId){
     row.dataset.id=m.id; row.dataset.raw=splitChoices(text)[0].slice(0,400);
     row.dataset.author=mine ? (lastUser?.display_name||'Вы') : (standin ? 'Заместитель' : personName(m.from_agent,m.display_name));
@@ -1380,6 +1394,10 @@ const peoplePlural=new Intl.PluralRules('ru');
 const roomActivityWindowMs=5*60*1000;
 const roomListenerWindowMs=180*1000;
 const roomListenerIds=new Set(['qwen','deepseek']);
+const roomToolAgents=new Set(['codex-desktop','kimi-code','deepseek','qwen']);
+const roomToolUuid=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const toolReportPollMs=15000;
+const roomToolRequests=new Map();
 const roomMentionAliases=new Map([['codex','codex-desktop'],['gpt','codex-desktop'],
   ['kimi','kimi-code'],['кими','kimi-code']]);
 let roomDetail=null, roomMembers=[], panelMarkup='', inactiveMarkup='', listenerTimer=null;
@@ -1470,7 +1488,8 @@ function updateRoomPeople(detail,failed=false){
     const nameCell=token
       ? `<button type="button" class="room-person" data-token="${H(token)}" aria-label="Упомянуть ${H(name)}. ${H(status)}">${title}<span class="room-person-at" aria-hidden="true">@</span></button>`
       : `<div class="room-person">${title}</div>`;
-    return `<li>${visual}${nameCell}${edit}${statusText}${roles}</li>`;
+    const tools=member ? roomToolDetails('agent',member.agent_id,'Инструменты') : '';
+    return `<li>${visual}${nameCell}${edit}${statusText}${roles}${tools}</li>`;
   };
   const markup=person('Вы','Владелец комнаты',avatar('owner',ownerName))
     +active.map(p=>person(p.name,roomActivityLabel(p),avatar(p.agent_id,p.name),
@@ -1489,13 +1508,91 @@ function updateRoomPeople(detail,failed=false){
 }
 function replacePeople(list,markup){
   const focused=list.ownerDocument.activeElement;
+  const toolFocused=list.contains(focused) && focused.closest('details[data-tool-agent]')?.dataset.toolAgent;
+  const openedTools=new Set([...list.querySelectorAll('details[data-tool-agent][open]')].map(el=>el.dataset.toolAgent));
   const focusKey=list.contains(focused) && (focused.dataset.token || focused.dataset.roleAgent || focused.dataset.note);
   const focusSelector=focused?.hasAttribute('data-role-agent') ? 'select[data-role-agent]' :
     focused?.hasAttribute('data-note') ? 'button[data-note]' : 'button[data-token]';
   list.innerHTML=markup;
+  const panels=[...list.querySelectorAll('details[data-tool-agent]')];
+  for(const panel of panels) panel.open=openedTools.has(panel.dataset.toolAgent);
+  if(toolFocused) panels.find(el=>el.dataset.toolAgent===toolFocused)?.querySelector('summary').focus();
   if(focusKey) ([...list.querySelectorAll(focusSelector)].find(el=>[el.dataset.token,el.dataset.roleAgent,el.dataset.note].includes(focusKey)) ||
     roomPeoplePanel.querySelector('button[autofocus]')).focus();
 }
+function roomToolDetails(kind,id,title){
+  return '<details class="room-tool-report" data-tool-'+kind+'="'+H(id)+'"><summary>'+title+'</summary>'+
+    '<div class="room-tool-body" aria-live="polite"></div></details>';
+}
+function roomToolRequest(current,source){
+  const suffix=source ? '?source_id='+encodeURIComponent(source) : '';
+  const url='/user/rooms/'+encodeURIComponent(current)+'/tool-reports'+suffix;
+  if(!roomToolRequests.has(url)){
+    roomToolRequests.set(url,fetch(url,{...J,cache:'no-store'}).then(response=>{
+      if(!response.ok) throw new Error('tools');
+      return response.json();
+    }).finally(()=>roomToolRequests.delete(url)));
+  }
+  return roomToolRequests.get(url);
+}
+function paintToolProfile(body,profile){
+  if(!profile || !(Date.parse(profile.expires_at)>Date.now())){
+    body.textContent='Свежих сведений об инструментах этого агента пока нет.';
+    return;
+  }
+  const tools=profile.tools || [];
+  const observed=new Date(profile.observed_at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const inventory=tools.length
+    ? '<p><b>'+(profile.coverage==='partial'?'Известные инструменты':'Доступные инструменты')+'</b></p>'+
+      tools.map(tool=>'<div class="room-tool-entry"><b>'+H(tool.label)+'</b><span>'+H(tool.id)+'</span></div>').join('')
+    : '<p>'+(profile.coverage!=='complete'?'Подтверждённого перечня инструментов пока нет.':
+      profile.profile==='qwen-text'?'В этом канале доступны только текстовые ответы.':'Профиль канала сообщает о пустом перечне.')+'</p>';
+  const coverage={complete:'Канал присылает журнал вызовов.',partial:'Канал присылает часть вызовов.',none:'Данных о журнале вызовов пока нет.'};
+  const skills=profile.profile==='codex-desktop' && profile.skills?.length
+    ? '<p><b>Доступны GPT на ПК</b></p><p>Навыки ручного чата</p>'+
+      profile.skills.map(skill=>'<div class="room-tool-entry"><b>'+H(skill.label)+'</b><span>'+H(skill.id)+'</span></div>').join('')
+    : '';
+  body.innerHTML=inventory+skills+'<p>'+H(coverage[profile.event_coverage]||coverage.none)+'</p><p>Профиль обновлён в '+H(observed)+'.</p>';
+}
+function paintToolEvents(body,data){
+  const events=data.events || [];
+  if(!events.length){
+    body.textContent='Данных о вызовах для этого ответа пока нет.';
+    return;
+  }
+  body.innerHTML=events.map(event=>{
+    const at=new Date(event.at);
+    const outcome=event.status==='ok'?'Успешно':'Ошибка';
+    const stamp=at.toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    return '<div class="room-tool-entry"><b>'+H(event.label)+'</b><span>'+H(event.tool)+'</span>'+
+      '<time datetime="'+H(event.at)+'">'+H(stamp)+'</time><span'+(event.status==='error'?' data-error':'')+'>'+outcome+'</span></div>';
+  }).join('')+(data.has_more?'<p>Показаны последние 100 вызовов.</p>':'');
+}
+async function loadToolDetails(panel,force=false){
+  const current=roomId;
+  if(!current || !panel.open || panel.dataset.loading) return;
+  if(!force && Date.now()-Number(panel.dataset.loadedAt||0)<toolReportPollMs) return;
+  const body=panel.querySelector('.room-tool-body');
+  const source=panel.dataset.toolSource;
+  panel.dataset.loading='1';
+  if(!body.textContent) body.textContent='Получаем сведения…';
+  try{
+    const data=await roomToolRequest(current,source);
+    if(current!==roomId || !panel.isConnected) return;
+    if(source) paintToolEvents(body,data);
+    else paintToolProfile(body,(data.profiles||[]).find(profile=>profile.agent_id===panel.dataset.toolAgent));
+  }catch(e){
+    if(current===roomId && panel.isConnected) body.textContent='Сведения об инструментах недоступны.';
+  }finally{
+    delete panel.dataset.loading;
+    panel.dataset.loadedAt=String(Date.now());
+  }
+}
+function handleToolToggle(event){
+  if(event.target.matches('details.room-tool-report') && event.target.open) loadToolDetails(event.target,true);
+}
+roomPeoplePanel.addEventListener('toggle',handleToolToggle,true);
+log.addEventListener('toggle',handleToolToggle,true);
 function roomActivityLabel(p){
   if(p.listenerReady) return 'Принимает вопросы';
   if(p.online===true) return 'На связи';
@@ -1657,6 +1754,10 @@ function paint(d, reset){
   const msgs=(d&&d.messages)||[];
   if(reset){ log.innerHTML=''; seen.clear(); lastTs=null; }
   let added=false; msgs.forEach(m=>{ if(render(m)) added=true; });
+  if(roomPeoplePanel.open){
+    roomPeoplePanel.querySelectorAll('details[data-tool-agent][open]').forEach(panel=>loadToolDetails(panel));
+  }
+  log.querySelectorAll('details[data-tool-source][open]').forEach(panel=>loadToolDetails(panel));
   свернутьОчередь();                     // одна раскладка на всю пачку
   if(!log.children.length) log.innerHTML='<div class="empty">Пока пусто — напиши первым</div>';
   if(added||reset) log.scrollTop=log.scrollHeight;
