@@ -157,7 +157,10 @@
     background:var(--chatbg);border-bottom-left-radius:12px}
   .row.grp .bubble::before,.row.grp .bubble::after{display:none}
   @keyframes pop{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
-  .typing .bubble{padding:12px 15px}
+  .typing .bubble{padding:10px 14px;display:flex;align-items:center;gap:9px}
+  .typing-who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted,#8e8e93)}
+  .typing-who .person-avatar{width:24px;height:24px;font-size:9px}
+  .typing-who .person-avatar + .person-avatar{margin-left:-14px}
   .dots{display:inline-flex;gap:4px}
   .dots i{width:7px;height:7px;border-radius:50%;background:#8e8e93;display:block;animation:tp 1.3s infinite}
   .dots i:nth-child(2){animation-delay:.2s} .dots i:nth-child(3){animation-delay:.4s}
@@ -1043,11 +1046,16 @@ function updateTypingBar(typing){
     if(typingLabels.length){ chatStatus.classList.remove('typing'); }
     typingSince=0; typingLabels=[];
     if(typingTick){ clearInterval(typingTick); typingTick=null; }
-    applyPresence();
+    applyPresence(); renderTypingBubble();
     return;
   }
+  const changed=list.join('|')!==typingLabels.join('|');
   typingLabels=list; if(!typingSince) typingSince=Date.now();
   chatStatus.classList.add('typing'); renderTypingText();
+  if(roomId!==supportRoomId){
+    if(!typingEl) showTyping('', 'typing');
+    else if(changed) renderTypingBubble();
+  }
   if(!typingTick) typingTick=setInterval(renderTypingText,1000);
 }
 /* ─── Чипы «кому»: клик подставляет @имя в начало поля. Backend резолвит @ по
@@ -1219,13 +1227,38 @@ function paint(d, reset){
   // открыта, приходящие сообщения тоже прочитаны.
   if(roomId && (added||reset)) markSeen(roomId);
 }
-let typingEl=null, typingTmr=null;
-function showTyping(){
+/* Пузырь в ленте под последним сообщением (03.12, владелец: «не вижу что пишет»).
+   Раньше — безымянные «…». Теперь: аватар и имя того, кто печатает (detail.typing);
+   пока никто не печатает — кому ушло сообщение («Ждём ответ: Kimi»). */
+let typingEl=null, typingTmr=null, waitingFor=[];
+function mentionsOf(text){
+  const ids=[...String(text||'').matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1].replace(/[.]+$/,''));
+  return [...new Set(ids)].filter(id=>id && id!=='dsdsd' || roomId===supportRoomId);
+}
+function typingBubbleHTML(){
+  const live=typingLabels.length>0;
+  const who=(live ? typingLabels : waitingFor).slice(0,3);
+  const names=who.map(x=>personName(x));
+  let text;
+  if(live) text=names.join(', ')+(names.length===1?' печатает…':' печатают…');
+  else if(names.length) text='Ждём ответ: '+names.join(', ');
+  else text='Отправлено, ждём ответ';
+  return `<div class="bubble"><span class="typing-who">${who.map((x,i)=>avatar(x,names[i])).join('')}`+
+    `<span class="typing-text">${H(text)}</span></span><span class="dots"><i></i><i></i><i></i></span></div>`;
+}
+function renderTypingBubble(){
+  if(!typingEl) return;
+  typingEl.innerHTML=typingBubbleHTML();
+  if(typingLabels.length){ if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } }
+  else if(typingEl.dataset.mode==='typing'){ hideTyping(); }          // печать кончилась, ответа мы не ждали
+  else if(!typingTmr){ typingTmr=setTimeout(hideTyping,30000); }
+}
+function showTyping(sentText, mode){
   hideTyping();
+  if(mode!=='typing') waitingFor=mentionsOf(sentText);
   typingEl=document.createElement('div'); typingEl.className='row them typing';
-  typingEl.innerHTML='<div class="bubble"><span class="dots"><i></i><i></i><i></i></span></div>';
-  log.appendChild(typingEl); log.scrollTop=log.scrollHeight;
-  typingTmr=setTimeout(hideTyping,30000);
+  typingEl.dataset.mode=mode||'sent';
+  log.appendChild(typingEl); renderTypingBubble(); log.scrollTop=log.scrollHeight;
 }
 function hideTyping(){ if(typingEl){ typingEl.remove(); typingEl=null; } if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } }
 
@@ -1269,7 +1302,7 @@ async function submit(){
   try{ await fetch(`/user/rooms/${roomId}/post`,{...J,method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({text:out})}); }catch(e){}
   clearAtt();   // отправлено — превью больше не про это сообщение
-  await refresh(false); showTyping(); setTimeout(()=>refresh(false),800);
+  await refresh(false); showTyping(t); setTimeout(()=>refresh(false),800);
 }
 
 /* ─── Прикрепления ─── */
