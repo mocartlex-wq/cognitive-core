@@ -45,9 +45,10 @@ def _node(код: str) -> str:
 def test_потолок_свёртки_зависит_от_ширины():
     """На телефоне выше: та же высота — втрое меньше текста."""
     код = _функция("потолокСвёртки") + """
+    const log={ownerDocument:{defaultView:{}}};
     const было=[];
     for(const w of [390, 834, 900, 1440]){
-      global.window={innerWidth:w};
+      log.ownerDocument.defaultView.innerWidth=w;
       было.push(w+':'+потолокСвёртки());
     }
     console.log(было.join(' '));
@@ -126,7 +127,6 @@ def test_свёртка_пересчитывается_при_смене_шир�
 
 def test_пересчёт_не_дёргается_на_изменение_высоты():
     """Мобильная клавиатура меняет высоту окна, а не ширину — это не повод считать."""
-    i = WEBCHAT.index("window.addEventListener('resize'")
-    блок = WEBCHAT[i: i + 400]
+    блок = _функция("приИзмененииШирины")
     assert "прежняяШирина" in блок
     assert "clearTimeout(таймерШирины)" in блок
