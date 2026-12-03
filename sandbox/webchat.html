@@ -168,6 +168,20 @@
   #chatStatus.off{color:var(--mut)}
   .rcp-chip .pdot{display:inline-block;width:7px;height:7px;border-radius:50%;
     background:#30d158;margin-right:5px;vertical-align:1px}
+  /* 03.12: «покажи кто в сети» — у тех, кто не на связи, пустой серый кружок
+     и приглушённый текст; на связи стоят первыми. Цвет не единственный
+     признак: кружок залит или пуст, и в подсказке написано словами. */
+  .rcp-chip .pdot.off{background:transparent;border:1.5px solid var(--mut);width:6px;height:6px}
+  .rcp-chip.off{color:var(--mut)}
+  /* 03.12: аватар у сообщений агентов — «аватары добавь». Слева от пузыря,
+     у первого сообщения подряд от одного агента; у следующих — пустое место
+     той же ширины, чтобы пузыри не прыгали. Цвет и буквы — те же, что у
+     комнат (colorFor / initials), один агент — один цвет везде. */
+  .mava{flex:0 0 30px;width:30px;height:30px;border-radius:50%;align-self:flex-start;margin-top:1px;
+    display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;
+    letter-spacing:.02em;user-select:none}
+  .mava.ghost{visibility:hidden}
+  .who.с-аватаром{margin-left:51px}
 
   /* ── Комнаты ── */
   .rlist{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch}
@@ -794,7 +808,7 @@ function render(m){
   const prev=lastRow();
   const sameSender = prev && prev.dataset.who===m.from_agent;
   if(!mine && !sameSender){
-    const w=document.createElement('div'); w.className='who';
+    const w=document.createElement('div'); w.className='who с-аватаром';
     const имя=document.createElement('span');
     имя.textContent=m.display_name||m.from_agent;
     w.appendChild(имя);
@@ -812,6 +826,17 @@ function render(m){
   const row=document.createElement('div');
   row.className='row '+(mine?'me':'them')+(sameSender?' grp':''); row.dataset.who=m.from_agent;
   row.innerHTML='<div class="bubble">'+renderText(m.text)+'</div>';
+  if(!mine){
+    // Аватар агента: буквы и цвет из имени. textContent и style через свойства —
+    // имя приходит от агента, в разметку его не вставляем.
+    const ава=document.createElement('div');
+    const имяАгента=m.display_name||m.from_agent||'?';
+    ава.className='mava'+(sameSender?' ghost':'');
+    ава.style.background='linear-gradient(135deg,'+colorFor(имяАгента)+')';
+    ава.textContent=initials(имяАгента);
+    ава.title=имяАгента;
+    row.insertBefore(ава, row.firstChild);
+  }
   // Время у каждого сообщения: имя показываем один раз на группу, а «когда»
   // нужно у каждого — в переписке с агентами по ответу видно, сколько он
   // думал и не устарел ли разбор.
@@ -984,11 +1009,14 @@ function renderRecipients(parts){
   const key=agents.map(p=>p.agent_id+':'+(p.display_name||'')+':'+(p.online?1:0)+':'+(p.online?'':(p.last_seen||''))).join('|');
   if(key===rcpKey) return; rcpKey=key;
   if(!agents.length){ bar.hidden=true; bar.innerHTML=''; return; }
-  bar.innerHTML='<span style="font-size:12px;color:var(--mut)">Кому:</span>'+agents.map(p=>{
+  // На связи — первыми: владелец обращается к тем, кто ответит сейчас (03.12).
+  const поПрисутствию=[...agents].sort((a,b)=>(b.online?1:0)-(a.online?1:0));
+  const наСвязи=agents.filter(p=>p.online).length;
+  bar.innerHTML=`<span style="font-size:12px;color:var(--mut)">Кому · на связи ${наСвязи} из ${agents.length}:</span>`+поПрисутствию.map(p=>{
     const disp=p.display_name||p.agent_id, token=/\s/.test(disp)?p.agent_id:disp;
-    const dot=p.online?'<i class="pdot"></i>':'';
+    const dot=p.online?'<i class="pdot"></i>':'<i class="pdot off"></i>';
     const ttl=p.online?'на связи':humanSince(p.last_seen);
-    return `<button type="button" class="rcp-chip" data-token="${H(token)}" title="${H(ttl)}">${dot}@${H(disp)}</button>`;
+    return `<button type="button" class="rcp-chip${p.online?'':' off'}" data-token="${H(token)}" title="${H(ttl)}">${dot}@${H(disp)}</button>`;
   }).join('');
   bar.hidden=false;
   bar.querySelectorAll('.rcp-chip').forEach(ch=>ch.addEventListener('click',()=>insertMention(ch.getAttribute('data-token'))));
