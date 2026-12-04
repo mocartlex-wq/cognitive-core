@@ -686,21 +686,23 @@
   // editAvatar убран — аватар auto-generated из инициалов имени.
   // Owner-decision: «убери редактирование автора, пусть по первым 2 или 3 символам будет идти».
 
+  let showArchivedRooms = false;
+  let roomListRequest = 0;
   async function loadRooms() {
-    const r = await api('/user/rooms');
-    if (!r) return;
+    const request = ++roomListRequest;
+    const archived = showArchivedRooms;
+    const r = await api('/user/rooms'+(archived?'?archived=true':''));
+    if (!r?.ok) return;
     const j = await r.json();
+    if (request !== roomListRequest) return;
     const block = document.getElementById('roomsBlock');
-    const createBtn = `<button class="btn primary btn-sm" onclick="createRoom()" style="margin-left:auto">+ Создать комнату</button>`;
-    if (j.count === 0) {
-      block.outerHTML = `<div id="roomsBlock" class="empty" style="display:flex;align-items:center;gap:12px;justify-content:space-between">
-        <span>У вас пока нет комнат.</span>${createBtn}</div>`;
-      return;
-    }
+    const toggleBtn = `<button class="btn secondary btn-sm" id="toggleRoomArchive" type="button">${archived?'К списку комнат':'Архив'}</button>`;
+    const createBtn = archived?'':`<button class="btn primary btn-sm" onclick="createRoom()" style="margin-left:auto">+ Создать комнату</button>`;
+    const empty = archived?'В архиве пока нет комнат.':'У вас пока нет комнат.';
     const items = j.items.map(r => {
       const labelOwner = r.is_owner ? 'владелец' : 'участник';
       const isPub = r.is_public ? '' : ' · приватная';
-      const editBtns = r.is_owner ? `
+      const editBtns = !archived && r.is_owner ? `
           <button class="btn secondary btn-sm" title="Переименовать комнату" onclick="event.stopPropagation();renameRoom('${esc(r.id)}','${esc((r.name||'').replace(/'/g,'&#39;'))}')">✏️</button>
           <button class="btn danger btn-sm" title="Удалить комнату (вместе со всеми сообщениями)" onclick="event.stopPropagation();deleteRoom('${esc(r.id)}','${esc((r.name||'').replace(/'/g,'&#39;'))}')">🗑️</button>` : '';
       return `
@@ -709,14 +711,36 @@
           <div class="name">${esc(r.name || '(без названия)')}</div>
           <div class="meta">${labelOwner} · ${fmtDate(r.created_at)}${isPub}</div>
         </div>
-        <a href="/ui/room?id=${encodeURIComponent(r.id)}" class="btn secondary btn-sm">Открыть</a>
+        ${archived?'':`<a href="/ui/room?id=${encodeURIComponent(r.id)}" class="btn secondary btn-sm">Открыть</a>`}
+        <button class="btn secondary btn-sm" type="button" data-archive-room="${esc(r.id)}">${archived?'Восстановить':'В архив'}</button>
         ${editBtns}
       </div>`;
     }).join('');
     block.outerHTML = `<div id="roomsBlock">
-        <div style="display:flex;justify-content:flex-end;margin-bottom:8px">${createBtn}</div>
-        <div class="grid">${items}</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:8px">${toggleBtn}${createBtn}</div>
+        <div id="roomArchiveStatus" role="status"></div>
+        <div class="grid">${items || `<div class="empty">${empty}</div>`}</div>
       </div>`;
+    const rendered = document.getElementById('roomsBlock');
+    rendered.querySelector('#toggleRoomArchive').onclick = () => {
+      showArchivedRooms = !archived;
+      loadRooms();
+    };
+    rendered.querySelectorAll('[data-archive-room]').forEach(button => {
+      button.onclick = async () => {
+        button.disabled = true;
+        try {
+          const saved = await api('/user/rooms/'+encodeURIComponent(button.dataset.archiveRoom)+'/archive', {
+            method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({archived:!archived}),
+          });
+          if (!saved?.ok) throw new Error('archive not confirmed');
+          await loadRooms();
+        } catch (error) {
+          button.disabled = false;
+          rendered.querySelector('#roomArchiveStatus').textContent = 'Не удалось изменить архив. Повторите попытку.';
+        }
+      };
+    });
   }
 
   window.createRoom = async function() {

@@ -266,7 +266,7 @@ def create_room(name, description, created_by):
 def get_room_by_key(api_key):
     rows, err = pg(
         "SELECT id::text, name, status, conductor_agent_id, room_mode "
-        "FROM rooms WHERE api_key = %s;",
+        "FROM rooms WHERE api_key = %s AND room_mode <> 'bound_routes';",
         [api_key],
     )
     if err or not rows:

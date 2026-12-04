@@ -451,6 +451,7 @@ from app.api import private_access
 from app.api.auth import router as auth_router
 from app.api.owner_tools import router as owner_tools_router
 from app.api.push import router as push_router
+from app.api.room_delivery import router as room_delivery_router
 from app.api.room_tool_reports import router as room_tool_reports_router
 from app.api.user import router as user_router
 from app.api.user_memory import router as user_memory_router
@@ -461,6 +462,7 @@ if private_access.enabled():
     app.middleware("http")(private_access.page_filter)
 app.include_router(user_router)
 app.include_router(room_tool_reports_router)
+app.include_router(room_delivery_router)
 app.include_router(user_memory_router)
 app.include_router(owner_tools_router)
 from app.api.team_rules import router as team_rule_router

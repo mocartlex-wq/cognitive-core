@@ -781,6 +781,7 @@
     <header class="vhead"><b>Комнаты</b><span class="spring"></span>
       <button class="float-command layout-action" id="hideRooms" type="button" aria-controls="vRooms"
         title="Скрыть комнаты" aria-label="Скрыть комнаты">Скрыть</button>
+      <button class="float-command" id="archivedRooms" type="button" aria-label="Архив комнат">Архив</button>
       <button class="hbtn" id="newRoom" title="Новая комната" type="button">＋</button></header>
     <div class="rlist" id="rlist"><div class="empty">Загрузка…</div></div>
   </section>
@@ -884,6 +885,8 @@ const cancelRoomName = document.getElementById('cancelRoomName');
 const roomRenameNote = document.getElementById('roomRenameNote');
 const saveRoomName = roomRenameForm.querySelector('button[type=submit]');
 let editingRoomName = null, roomNameRevision = 0;
+const pendingRoomArchive = new Set();
+const boundRoomMode = 'bound_routes';
 const pendingRoomNames = new Set();
 const recipientBar = document.getElementById('rcpBar');
 const recipientCurrent = document.getElementById('rcpCurrent');
@@ -1549,7 +1552,9 @@ function updateRoomPeople(detail,failed=false){
   const ownerName=lastUser?.display_name || 'Владелец';
   const members=(detail.participants||[]).filter(p=>p?.agent_id && p.agent_id!=='owner' && p.agent_id.toLowerCase()!==ownerId)
     .map(p=>{
-      const listenerAt=roomListenerIds.has(p.agent_id) && p.platform==='orchestra-listener' ? p.last_seen_at : null;
+      const listener=roomListenerIds.has(p.agent_id) && p.platform==='orchestra-listener' ||
+        detail.room_mode===boundRoomMode && p.platform==='bound-room-listener';
+      const listenerAt=listener?p.last_seen_at:null;
       const stamp=Date.parse(listenerAt);
       const listenerUntil=Number.isFinite(stamp) && stamp<=now ? stamp+roomListenerWindowMs : 0;
       return {...p,name:personName(p.agent_id,p.display_name),recent:recent.get(p.agent_id)?.iso,
@@ -2147,6 +2152,11 @@ async function startLive(){
   const gen = ++liveGen;                    // отменяет прежний цикл при смене комнаты
   const myRoom = roomId;
   while(gen===liveGen && roomId===myRoom && roomId){
+    if(roomDetail?.room_mode===boundRoomMode){
+      await sleep(3000);
+      if(gen===liveGen && roomId===myRoom) await refresh(false);
+      continue;
+    }
     const t0=Date.now(); let ok=false;
     try{
       const r = await fetch(`/rooms/${myRoom}/wait?since_seconds=5&timeout=25`,
@@ -2213,12 +2223,19 @@ async function submit(){
   // В ветке техподдержки добавляем скрытый @dsdsd — сообщение уходит мне в inbox с уведомлением.
   const out = (target===supportRoomId) ? (text+' @dsdsd') : text;
   const body=target===supportRoomId ? {text:out} : {text:out,target_agent_id:selected.agent?.agent_id||null};
+  if(roomDetail?.room_mode===boundRoomMode){
+    const signature=JSON.stringify(body);
+    const previous=boundRoomRetries.get(target);
+    body.client_message_id=previous?.signature===signature ? previous.id : crypto.randomUUID();
+    boundRoomRetries.set(target,{signature,id:body.client_message_id});
+  }
   try{
     const response=await fetch(`/user/rooms/${target}/post`,{...J,method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!response.ok) throw new Error('post failed');
     const posted=await response.json();
     if(posted?.ok!==true || !posted.message_id) throw new Error('post unconfirmed');
+    boundRoomRetries.delete(target);
     clearAtt(draft.attachments);
     if(draft.recipient){
       const current=readDraft(target);
@@ -2266,7 +2283,7 @@ function capMbFor(file, emoji){
   return MAX_DOC_MB;
 }
 let pendingAtt=[];   // {mid,name,emoji,size,url}
-const roomDrafts=new Map(), sendingRooms=new Set(), pendingUploads=new Map();
+const roomDrafts=new Map(), sendingRooms=new Set(), pendingUploads=new Map(), boundRoomRetries=new Map();
 function readDraft(id){
   return id===roomId ? {text:box.value,attachments:pendingAtt,reply:replyTo,recipient:draftRecipient} :
     roomDrafts.get(id)||{text:'',attachments:[],reply:null,recipient:null};
@@ -2554,6 +2571,71 @@ document.getElementById('newRoom').addEventListener('click',async ()=>{
   }catch(e){ alert('Ошибка: '+(e&&e.message||e)); }
 });
 document.getElementById('roomInfo').addEventListener('click',()=>{ if(roomId) openRoomSettings(roomId); });
+const archivedRoomsButton=document.getElementById('archivedRooms');
+archivedRoomsButton.addEventListener('click',openArchivedRooms);
+
+async function setRoomArchived(id, archived, button, status){
+  if(pendingRoomArchive.has(id)) return;
+  pendingRoomArchive.add(id);
+  button.disabled=true;
+  status.textContent=archived?'Переносим в архив…':'Восстанавливаем комнату…';
+  try{
+    const reply=await fetch('/user/rooms/'+encodeURIComponent(id)+'/archive',{...J,method:'PATCH',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({archived})});
+    if(!reply.ok || (await reply.json()).ok!==true) throw new Error('archive not confirmed');
+  }catch(e){
+    button.disabled=false;
+    status.textContent=archived?'Не удалось архивировать комнату. Повторите попытку.':'Не удалось восстановить комнату. Повторите попытку.';
+    return;
+  }finally{
+    pendingRoomArchive.delete(id);
+  }
+  roomNameRevision++;
+  if(archived){
+    closeSheet();
+    rooms=rooms.filter(room=>room.id!==id);
+    if(roomId===id){
+      const url=new URL(location.href);
+      url.searchParams.delete('room');
+      url.searchParams.delete('id');
+      history.replaceState(history.state,'',url);
+      const next=realRooms()[0];
+      if(next) await openRoom(next.id,next.name);
+      else {
+        setRoom(null,'Чат');
+        openFloatButton.disabled=true;
+        log.innerHTML='<div class="empty">Комната в архиве. Откройте список комнат, чтобы вернуть её.</div>';
+        go('vRooms');
+      }
+    }else renderRoomList();
+  }else{
+    await loadRooms({open:false});
+    if(sheet.classList.contains('open') && sheetCard.contains(button)) openArchivedRooms();
+  }
+}
+
+async function openArchivedRooms(){
+  openSheet('<h3>Архив комнат</h3><div id="archiveList">Загрузка…</div>'+
+    '<p id="archiveStatus" role="status"></p><button class="sheet-btn" id="archiveClose">Закрыть</button>');
+  const list=sheetCard.querySelector('#archiveList'), status=sheetCard.querySelector('#archiveStatus');
+  sheetCard.querySelector('#archiveClose').onclick=()=>{
+    closeSheet();
+    archivedRoomsButton.focus();
+  };
+  try{
+    const reply=await fetch('/user/rooms?archived=true',J);
+    if(!reply.ok) throw new Error('archive unavailable');
+    const data=await reply.json();
+    if(!sheet.classList.contains('open') || !sheetCard.contains(list)) return;
+    list.innerHTML=data.items.length ? data.items.map(room=>`<div class="srow">
+      <div class="sn"><div class="snm">${H(room.name)}</div></div>
+      <button class="float-command" data-restore-room="${H(room.id)}" type="button">Восстановить</button>
+    </div>`).join(''):'В архиве пока нет комнат.';
+    list.querySelectorAll('[data-restore-room]').forEach(button=>{
+      button.onclick=()=>setRoomArchived(button.dataset.restoreRoom,false,button,status);
+    });
+  }catch(e){ list.textContent='Не удалось загрузить архив.'; }
+}
 
 function showRoomName(name){
   roomTitle.textContent=name;
@@ -2672,16 +2754,17 @@ async function openRoomSettings(id){
   const av=(nm)=>`<div class="rav" style="width:36px;height:36px;font-size:13px;background:linear-gradient(135deg,${colorFor(nm)})">${H(initials(nm))}</div>`;
   const partHtml = parts.length ? parts.map(p=>{ const nm=p.display_name||p.agent_id;
     return `<div class="srow">${av(nm)}<div class="sn"><div class="snm">${H(nm)}</div>
-      <div class="ss">${p.auto_respond?'отвечает автоматически':'ручной режим'}</div></div>
-      <div class="toggle ${p.auto_respond?'on':''}" data-ar="${H(p.agent_id)}"></div></div>`; }).join('')
+      <div class="ss">${d.room_mode===boundRoomMode?'Привязанный чат':p.auto_respond?'отвечает автоматически':'ручной режим'}</div></div>
+      ${d.room_mode===boundRoomMode?'':`<div class="toggle ${p.auto_respond?'on':''}" data-ar="${H(p.agent_id)}"></div>`}</div>`; }).join('')
     : '<div class="ss" style="padding:8px 4px">Пока нет агентов-участников</div>';
   openSheet(
     '<h3>'+H(d.name||'Комната')+'</h3>'+
     '<button class="sheet-btn" id="stRename">✏️ Переименовать</button>'+
+    '<button class="sheet-btn" id="stArchive">В личный архив</button><p id="stArchiveStatus" role="status"></p>'+
     '<div style="margin:16px 0 4px;font-size:13px;color:var(--mut)">Участники</div>'+partHtml+
-    '<button class="sheet-btn" id="stAddAgent">＋ Добавить агента</button>'+
+    (d.room_mode!==boundRoomMode?'<button class="sheet-btn" id="stAddAgent">＋ Добавить агента</button>':'')+
     '<button class="sheet-btn layout-reset" id="stResetLayout">Сбросить вид</button>'+
-    '<button class="sheet-btn danger" id="stDelete">Удалить комнату</button>'+
+    (d.room_mode!==boundRoomMode?'<button class="sheet-btn danger" id="stDelete">Удалить комнату</button>':'')+
     '<button class="sheet-btn" id="stClose">Закрыть</button>');
   document.getElementById('stClose').onclick=closeSheet;
   document.getElementById('stResetLayout').onclick=()=>{
@@ -2699,7 +2782,11 @@ async function openRoomSettings(id){
     closeSheet();
     beginRoomRename(id);
   };
-  document.getElementById('stDelete').onclick=async ()=>{
+  document.getElementById('stArchive').onclick=event=>{
+    setRoomArchived(id,true,event.currentTarget,document.getElementById('stArchiveStatus'));
+  };
+  const remove=document.getElementById('stDelete');
+  if(remove) remove.onclick=async ()=>{
     if(!confirm('Удалить комнату «'+(d.name||'')+'» со всеми сообщениями?')) return;
     try{ const r=await fetch(`/user/rooms/${id}`,{...J,method:'DELETE'});
       if(!r.ok){ alert('Не удалось ('+r.status+')'); return; }
@@ -2707,7 +2794,8 @@ async function openRoomSettings(id){
       if(roomId===id){ roomId=null; liveGen++; go('vRooms'); }
     }catch(e){}
   };
-  document.getElementById('stAddAgent').onclick=()=>openAddAgent(id, parts.map(p=>p.agent_id));
+  const add=document.getElementById('stAddAgent');
+  if(add) add.onclick=()=>openAddAgent(id,parts.map(p=>p.agent_id));
 }
 
 async function openAddAgent(id, existing){

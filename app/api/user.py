@@ -18,9 +18,12 @@ import re
 import secrets
 from datetime import datetime
 from typing import Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+
+from app.api.room_delivery import ROOM_MODE
 
 from app.db.postgres import get_pool
 from app.security.middleware import require_user
@@ -118,7 +121,7 @@ async def patch_me(body: UpdateProfileBody, request: Request):
 # /user/rooms — мои комнаты
 # ─────────────────────────────────────────────────────────────────────────
 @router.get("/rooms")
-async def my_rooms(request: Request):
+async def my_rooms(request: Request, archived: bool = False):
     """Список комнат пользователя — где он владелец ИЛИ участник.
 
     В каждой строке есть last_message ({text, from_agent, created_at} либо
@@ -142,6 +145,7 @@ async def my_rooms(request: Request):
                        m.from_agent AS last_from,
                        m.created_at AS last_at
                   FROM rooms r
+                  LEFT JOIN room_personal_archive ax ON ax.room_id = r.id AND ax.user_id = $1::uuid
                   -- LATERAL, а не GROUP BY: нужна не агрегация, а последняя
                   -- строка целиком, и она берётся одним обращением к индексу
                   -- idx_rm_room (room_id, created_at DESC).
@@ -155,20 +159,21 @@ async def my_rooms(request: Request):
                  -- EXISTS вместо LEFT JOIN + DISTINCT: DISTINCT здесь нужен был
                  -- только чтобы схлопнуть дубли, которые сам же JOIN и создавал,
                  -- а с LATERAL он бы ещё и склеивал разные последние сообщения.
-                 WHERE r.owner_user_id = $1::uuid
+                 WHERE (ax.room_id IS NOT NULL) = $2
+                   AND (r.owner_user_id = $1::uuid
                     OR EXISTS (
                         SELECT 1 FROM room_participants p
                          WHERE p.room_id = r.id
                            AND p.agent_id IN (
                                SELECT agent_id FROM agent_states
                                 WHERE owner_user_id = $1::uuid)
-                    )
+                    ))
                  -- По последней активности, а не по дате создания: список нужен
                  -- для того, чтобы найти, где только что ответили.
                  ORDER BY COALESCE(m.created_at, r.created_at) DESC
                  LIMIT 200
                 """,
-                user.user_id,
+                user.user_id, archived,
             )
             for r in rows:
                 d = dict(r)
@@ -202,6 +207,43 @@ async def my_rooms(request: Request):
 # shared в cognitive_postgres. rooms-service отвечает только за messages
 # /post /ask /answer (runtime ops). Для CRUD комнат — backend ходит в БД сам.
 # ─────────────────────────────────────────────────────────────────────────
+class RoomArchiveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    archived: StrictBool
+
+
+@router.patch("/rooms/{room_id}/archive")
+async def archive_my_room(room_id: UUID, body: RoomArchiveBody, request: Request):
+    user = await require_user(request)
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        visible = await conn.fetchval(
+            """
+            SELECT 1 FROM rooms r
+             WHERE r.id = $1 AND (r.owner_user_id = $2::uuid OR EXISTS (
+                 SELECT 1 FROM room_participants p
+                 JOIN agent_states a ON a.agent_id = p.agent_id
+                  WHERE p.room_id = r.id AND a.owner_user_id = $2::uuid
+             )) FOR SHARE
+            """,
+            room_id, user.user_id,
+        )
+        if visible is None:
+            raise HTTPException(404, "Комната отсутствует в вашем списке")
+        if body.archived:
+            await conn.execute(
+                "INSERT INTO room_personal_archive(user_id, room_id) VALUES ($1::uuid, $2) "
+                "ON CONFLICT DO NOTHING",
+                user.user_id, room_id,
+            )
+        else:
+            await conn.execute(
+                "DELETE FROM room_personal_archive WHERE user_id = $1::uuid AND room_id = $2",
+                user.user_id, room_id,
+            )
+    return {"ok": True, "archived": body.archived}
+
+
 class CreateRoomBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(..., min_length=1, max_length=120)
@@ -276,6 +318,10 @@ async def patch_my_room(room_id: str, body: PatchRoomBody, request: Request):
         if body.description is not None:
             sets.append(f"description = ${len(vals)+1}")
             vals.append(body.description)
+        if body.is_public:
+            mode = await conn.fetchval("SELECT room_mode FROM rooms WHERE id = $1::uuid", room_id)
+            if mode == ROOM_MODE:
+                raise HTTPException(409, "Комната с привязками остаётся закрытой")
         if body.is_public is not None:
             sets.append(f"is_public = ${len(vals)+1}")
             vals.append(body.is_public)
@@ -307,6 +353,9 @@ async def delete_my_room(room_id: str, request: Request):
             raise HTTPException(status_code=404, detail="Комната не найдена")
         if str(owner) != str(user.user_id):
             raise HTTPException(status_code=403, detail="Не ваша комната")
+        mode = await conn.fetchval("SELECT room_mode FROM rooms WHERE id = $1::uuid", room_id)
+        if mode == ROOM_MODE:
+            raise HTTPException(409, "Для комнаты с привязками доступен личный архив")
         # Считаем сообщения для audit (показываем сколько было удалено)
         try:
             msgs = await conn.fetchval(
@@ -317,6 +366,7 @@ async def delete_my_room(room_id: str, request: Request):
             msgs = 0
         # Удаляем (если CASCADE отсутствует — сначала зависимости)
         try:
+            await conn.execute("DELETE FROM room_personal_archive WHERE room_id = $1::uuid", room_id)
             await conn.execute("DELETE FROM room_messages WHERE room_id = $1::uuid", room_id)
             await conn.execute("DELETE FROM room_participants WHERE room_id = $1::uuid", room_id)
             await conn.execute("DELETE FROM rooms WHERE id = $1::uuid", room_id)
@@ -341,6 +391,7 @@ class PostRoomMessageBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(..., min_length=1, max_length=4000)
     target_agent_id: str | None = Field(default=None, min_length=1, max_length=200)
+    client_message_id: UUID | None = None
 
 
 @router.get("/rooms/{room_id}/detail")
@@ -380,7 +431,7 @@ async def get_my_room_detail(room_id: str, request: Request):
             prows = await conn.fetch(
                 """
                 SELECT p.agent_id, COALESCE(p.role, 'member') AS role,
-                       p.joined_at, p.last_seen_at, p.platform, s.agent_label,
+                       p.joined_at, p.last_seen_at, p.platform, COALESCE(b.display_name, s.agent_label) AS agent_label,
                        COALESCE(p.auto_respond, false) AS auto_respond,
                        -- Второй переключатель заместителя. Он живёт в другой
                        -- таблице и до сих пор не показывался рядом с первым:
@@ -414,6 +465,7 @@ async def get_my_room_detail(room_id: str, request: Request):
                        ) AS online
                   FROM room_participants p
                   LEFT JOIN agent_states s ON s.agent_id = p.agent_id
+                  LEFT JOIN room_bound_routes b ON b.room_id = p.room_id AND b.route_id = p.agent_id
                  WHERE p.room_id = $1::uuid
                  ORDER BY p.joined_at ASC NULLS LAST
                  LIMIT 500
@@ -445,7 +497,7 @@ async def get_my_room_detail(room_id: str, request: Request):
                 """
                 SELECT m.id::text AS id, m.from_agent, m.text, m.created_at,
                        m.parent_id::text AS parent_id,
-                       s.agent_label,
+                       COALESCE(b.display_name, s.agent_label) AS agent_label,
                        -- Происхождение реплики. Владельческая страница читает
                        -- сообщения ЭТИМ запросом, а не через rooms-сервис —
                        -- поля надо добавлять в обоих местах, иначе пометка
@@ -454,6 +506,7 @@ async def get_my_room_detail(room_id: str, request: Request):
                        m.metadata
                   FROM room_messages m
                   LEFT JOIN agent_states s ON s.agent_id = m.from_agent
+                  LEFT JOIN room_bound_routes b ON b.room_id = m.room_id AND b.route_id = m.from_agent
                  WHERE m.room_id = $1::uuid
                  ORDER BY m.created_at DESC
                  LIMIT 50
@@ -501,7 +554,7 @@ async def get_my_room_detail(room_id: str, request: Request):
     return {
         "id": room["id"],
         "name": room["name"],
-        "api_key": room["api_key"],
+        "api_key": None if room["room_mode"] == ROOM_MODE else room["api_key"],
         "is_public": room["is_public"],
         "created_at": created.isoformat() if isinstance(created, datetime) else created,
         "message_count": message_count,
@@ -542,6 +595,9 @@ async def set_participant_auto_respond(
             raise HTTPException(status_code=404, detail="Комната не найдена")
         if str(owner) != str(user.user_id):
             raise HTTPException(status_code=403, detail="Не ваша комната")
+        mode = await conn.fetchval("SELECT room_mode FROM rooms WHERE id = $1::uuid", room_id)
+        if mode == ROOM_MODE:
+            raise HTTPException(409, "Заместители в этой комнате отключены")
         res = await conn.execute(
             "UPDATE room_participants SET auto_respond = $1 "
             "WHERE room_id = $2::uuid AND agent_id = $3",
@@ -601,9 +657,11 @@ async def set_room_conductor(room_id: str, body: ConductorBody, request: Request
                 )
 
         mode = "conductor_v1" if agent_id else "plain"
-        await conn.execute(
-            "UPDATE rooms SET conductor_agent_id = $1, room_mode = $2 WHERE id = $3::uuid",
-            agent_id, mode, room_id,
+        mode = await conn.fetchval(
+            "UPDATE rooms SET conductor_agent_id = $1, "
+            "room_mode = CASE WHEN room_mode = $4 THEN $4 ELSE $2 END WHERE id = $3::uuid "
+            "RETURNING room_mode",
+            agent_id, mode, room_id, ROOM_MODE,
         )
     logger.info("room_conductor user=%s room=%s agent=%s mode=%s",
                 user.user_id, room_id, agent_id, mode)
@@ -658,6 +716,9 @@ async def add_my_room_participant(room_id: str, agent_id: str, request: Request)
             raise HTTPException(status_code=404, detail="Комната не найдена")
         if str(owner) != str(user.user_id):
             raise HTTPException(status_code=403, detail="Не ваша комната")
+        mode = await conn.fetchval("SELECT room_mode FROM rooms WHERE id = $1::uuid", room_id)
+        if mode == ROOM_MODE:
+            raise HTTPException(409, "Состав комнаты задан привязками")
         ag_owner = await conn.fetchval("SELECT owner_user_id::text FROM agent_states WHERE agent_id = $1", agent_id)
         if not ag_owner:
             raise HTTPException(status_code=404, detail="Агент не найден")
@@ -835,14 +896,18 @@ async def post_my_room_message(room_id: str, body: PostRoomMessageBody, request:
     from_agent = f"owner:{user.email}"
     pool = await get_pool()
     async with pool.acquire() as conn:
-        owner = await conn.fetchval(
-            "SELECT owner_user_id::text FROM rooms WHERE id = $1::uuid",
+        binding_room = await conn.fetchrow(
+            "SELECT owner_user_id::text, room_mode, conductor_agent_id FROM rooms WHERE id = $1::uuid",
             room_id,
         )
-        if not owner:
+        if not binding_room or binding_room["owner_user_id"] is None:
             raise HTTPException(status_code=404, detail="Комната не найдена")
-        if str(owner) != str(user.user_id):
+        if binding_room["owner_user_id"] != str(user.user_id):
             raise HTTPException(status_code=403, detail="Не ваша комната")
+        if binding_room["room_mode"] == ROOM_MODE:
+            return await _post_owner_message_to_bound_route(conn, room_id, from_agent, body, binding_room)
+        if body.client_message_id is not None:
+            raise HTTPException(422, "ID отправки доступен для комнаты с привязками")
         if "target_agent_id" in body.model_fields_set:
             return await _post_owner_message_with_target(conn, room_id, from_agent, body)
         try:
@@ -866,6 +931,51 @@ async def post_my_room_message(room_id: str, body: PostRoomMessageBody, request:
     logger.info("room_message_posted user=%s room=%s msg=%s mention_bridged=%s",
                 user.user_id, room_id, message_id, bridged)
     return {"ok": True, "message_id": message_id}
+
+
+async def _post_owner_message_to_bound_route(conn, room_id, author, body, room):
+    route_id = body.target_agent_id if "target_agent_id" in body.model_fields_set else room["conductor_agent_id"]
+    async with conn.transaction():
+        if route_id is not None:
+            route = await conn.fetchval(
+                """
+                SELECT b.route_id FROM room_bound_routes b
+                  JOIN room_participants p ON p.room_id = b.room_id AND p.agent_id = b.route_id
+                 WHERE b.room_id = $1::uuid AND b.route_id = $2
+                 FOR SHARE OF b
+                """,
+                room_id, route_id,
+            )
+            if route is None:
+                raise HTTPException(404, "Нет такого адресата в комнате")
+        message_id = await conn.fetchval(
+            """
+            INSERT INTO room_messages (id, room_id, from_agent, text, msg_type, metadata)
+            VALUES (COALESCE($1::uuid, gen_random_uuid()), $2::uuid, $3, $4, 'message',
+                    jsonb_build_object('target_agent_id', $5::text))
+            ON CONFLICT (id) DO NOTHING
+            RETURNING id::text
+            """,
+            body.client_message_id, room_id, author, body.text, route_id,
+        )
+        if message_id is None:
+            message_id = await conn.fetchval(
+                """
+                SELECT id::text FROM room_messages
+                 WHERE id = $1 AND room_id = $2::uuid AND from_agent = $3 AND text = $4
+                   AND metadata ? 'target_agent_id' AND (metadata->>'target_agent_id') IS NOT DISTINCT FROM $5::text
+                """,
+                body.client_message_id, room_id, author, body.text, route_id,
+            )
+            if message_id is None:
+                raise HTTPException(409, "ID отправки относится к другой реплике")
+        elif route_id:
+            await conn.execute(
+                "INSERT INTO room_bound_deliveries (delivery_id, room_id, route_id) VALUES ($1::uuid, $2::uuid, $3)",
+                message_id, room_id, route_id,
+            )
+    return {"ok": True, "message_id": message_id, "target_agent_id": route_id,
+            "delivery_channel": "bound_route" if route_id else "room"}
 
 
 async def _post_owner_message_with_target(conn, room_id, from_agent, body):
