@@ -145,8 +145,6 @@
   }
   #roomRoleNote{color:var(--mut);margin:0;font-size:12px}
   #roomRoleNote:not(:empty){margin-top:8px}
-  .room-recipient{flex:none;padding:2px 14px 5px;color:var(--mut);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
-  .room-recipient[data-warning="true"]{font-weight:650;color:var(--ink)}
   .room-tool-report{grid-column:2/-1;min-width:0;color:var(--mut);font-size:12px;line-height:1.4}
   .room-tool-report summary{width:fit-content;max-width:100%;padding:4px 0;cursor:pointer;font-weight:650}
   .room-tool-report summary:hover{color:var(--ink)}
@@ -253,9 +251,26 @@
   #send:not(:disabled):active{transform:scale(.92)}
   #send:disabled{background:var(--код-фон, rgba(255,255,255,.08));color:var(--mut);cursor:default}
   /* Чипы адресатов над композером */
-  .rcp-bar{flex:0 0 auto;display:flex;gap:6px;align-items:center;padding:6px 10px 0;
-    overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--panel);scrollbar-width:none}
-  .rcp-bar::-webkit-scrollbar{display:none}
+  .rcp-bar{flex:0 0 auto;display:flex;gap:6px;align-items:center;padding:5px 10px;
+    background:var(--panel);min-width:0;font-size:12px}
+  .rcp-caption{flex:none;color:var(--mut)}
+  .rcp-current{display:flex;align-items:center;gap:5px;min-width:0;max-width:64%;
+    padding:3px 7px;border:1px solid color-mix(in srgb,var(--sent) 48%,var(--кромка));
+    background:color-mix(in srgb,var(--sent) 15%,var(--chatbg));border-radius:8px;font-weight:650}
+  .rcp-current[data-warning="true"]{border-color:#b67839;
+    background:color-mix(in srgb,#ff9f43 15%,var(--chatbg))}
+  .rcp-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .rcp-mark,.rcp-reason{flex:none}
+  .rcp-reason{font-size:11px;color:var(--mut)}
+  .rcp-reset{flex:none;width:24px;padding:0;border:0;border-radius:4px;
+    background:none;color:var(--mut);font:inherit;font-size:16px;cursor:pointer}
+  .rcp-choices{display:flex;flex:1;align-items:center;gap:5px;min-width:0;overflow-x:auto;scrollbar-width:thin}
+  .rcp-select{display:none;width:83px;flex:none}
+  .rcp-bar :is(button,select):focus-visible{outline:2px solid var(--sent);outline-offset:-2px}
+  @media(max-width:480px){
+    .rcp-choices{display:none}
+    .rcp-select:not([hidden]){display:block}
+  }
   .rcp-chip{flex:0 0 auto;border:.5px solid var(--hair);background:rgba(255,255,255,.07);color:var(--ink);
     border-radius:999px;padding:4px 11px;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap}
   .rcp-chip:active{background:var(--sent);color:#fff}
@@ -590,6 +605,10 @@
     .msg-act{font-size:0;padding:0 6px}
     .msg-act::first-letter{font-size:13px}
   }
+  @container room-lane (max-width:520px){
+    .rcp-choices{display:none}
+    .rcp-select:not([hidden]){display:block}
+  }
 
   .float-command{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;
     padding:0 10px;border:1px solid var(--кромка);border-radius:9px;background:var(--поле);
@@ -632,6 +651,8 @@
   .chat-float .composer{padding:7px 8px;gap:5px}
   .chat-float #box{min-width:0}
   .chat-float .rcp-bar,.chat-float .att-bar{padding-inline:8px}
+  .chat-float .rcp-choices{display:none}
+  .chat-float .rcp-select:not([hidden]){display:block}
   .chat-float .att-bar{padding-top:5px;gap:5px}
   .chat-float .att-chip{padding:3px 22px 3px 4px;max-width:164px;border-radius:8px}
   .chat-float .att-chip img,.chat-float .att-chip .ic{width:24px;height:24px;border-radius:5px;font-size:13px}
@@ -695,12 +716,17 @@
       <button class="hbtn" id="roomInfo" title="Настройки комнаты" aria-label="Настройки комнаты" type="button">⋯</button>
     </header>
     <div id="log"><div class="empty">Загрузка…</div></div>
-    <!-- Чипы «кому писать» — по одному на участника-агента (перенесено из room.html) -->
-    <div class="rcp-bar" id="rcpBar" hidden></div>
+    <div class="rcp-bar" id="rcpBar" hidden>
+      <span class="rcp-caption">Кому</span>
+      <span class="rcp-current" id="rcpCurrent" role="status"></span>
+      <button class="rcp-reset" id="rcpReset" type="button" aria-label="Сбросить разовый выбор"
+        title="Сбросить разовый выбор" hidden>×</button>
+      <div class="rcp-choices" id="rcpChoices"></div>
+      <select class="room-role-select rcp-select" id="rcpSelect" aria-label="Другие адресаты" hidden></select>
+    </div>
     <!-- Превью вложений до отправки. Маркеры формируются только для запроса. -->
     <div class="att-bar" id="attBar" hidden></div>
     <div class="reply-bar" id="replyBar" hidden></div>
-    <div class="room-recipient" id="roomRecipient" aria-live="polite" hidden></div>
     <div class="composer-note" id="composerNote" role="status"></div>
     <div class="composer">
       <input type="file" id="filePicker" accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.rtf,.odt,.ods,.zip" hidden>
@@ -822,6 +848,10 @@ const box = document.getElementById('box');
 const send = document.getElementById('send');
 const roomTitle = document.getElementById('chatName');
 const recipientBar = document.getElementById('rcpBar');
+const recipientCurrent = document.getElementById('rcpCurrent');
+const recipientChoices = document.getElementById('rcpChoices');
+const recipientSelect = document.getElementById('rcpSelect');
+const recipientReset = document.getElementById('rcpReset');
 const attachmentBar = document.getElementById('attBar');
 const composerNote = document.getElementById('composerNote');
 const openFloatButton = document.getElementById('openChatFloat');
@@ -890,8 +920,8 @@ function roomMessageText(m){
 const REPLY_KINDS=[
   // Ответ: и на вопрос с вариантами — кнопки под сообщением (ВАРИАНТЫ:).
   {k:'Ответ',    btn:'↩ Ответить', color:'#5e9bff', hint:'Ответ…'},
-  // Мнение: своё или запрос мнения других участников и агентов (@ в «Кому»).
-  {k:'Мнение',   btn:'💬 Мнение',   color:'#b07cff', hint:'Ваше мнение или чьё нужно — выберите @ в «Кому»…'},
+  // Мнение: своё или запрос мнения других участников и агентов.
+  {k:'Мнение',   btn:'💬 Мнение',   color:'#b07cff', hint:'Ваше мнение или выберите, чьё мнение нужно…'},
   // Поправка (владелец 03.12): «если я или агент увидел некорректность — как неправильно
   // поставленную задачу». Исходное сообщение получает пометку «есть поправка».
   {k:'Поправка', btn:'✎ Поправка', color:'#ff9f43', hint:'Что некорректно и как правильно…'},
@@ -1402,9 +1432,8 @@ function updateTypingBar(typing){
   }
   if(!typingTick) typingTick=setInterval(renderTypingText,1000);
 }
-/* ─── Чипы «кому»: клик подставляет @имя в начало поля. Backend резолвит @ по
-   agent_label ИЛИ agent_id; если в имени пробел — шлём agent_id. ─── */
-let rcpKey='';
+/* ─── Адресат сообщения ─── */
+let rcpKey='', activeRecipients=[], draftRecipient=null;
 // Когда агента видели в последний раз, человеческим языком. Сырой ISO
 // («был(а): 2026-08-10T17:02:43.741856+00:00») читать невозможно, а это
 // единственное, что подсказывает: агент отвалился минуту назад или месяц.
@@ -1424,7 +1453,6 @@ const roomPeoplePanel=document.getElementById('roomPeoplePanel');
 const roomRoleSettings=document.getElementById('roomRoleSettings');
 const roomPrincipal=document.getElementById('roomPrincipal');
 const roomRoleNote=document.getElementById('roomRoleNote');
-const roomRecipient=document.getElementById('roomRecipient');
 const workRoles={member:'Участник',executor:'Исполнитель',reviewer:'Рецензент'};
 const pendingRoleRooms=new Set();
 let personNoteEditor=null;
@@ -1468,7 +1496,7 @@ function updateRoomPeople(detail,failed=false){
     roomPeopleList.replaceChildren();
     inactiveList.replaceChildren();
     roomPeopleInactive.hidden=true;
-    renderRecipients([]);
+    activeRecipients=[];
     updateComposer();
     return;
   }
@@ -1506,7 +1534,7 @@ function updateRoomPeople(detail,failed=false){
   const isActive=p=>p.online===true || p.listenerReady || p.recent;
   const active=members.filter(isActive);
   const offline=members.filter(p=>!isActive(p));
-  renderRecipients(active);
+  activeRecipients=active;
   const count=members.length+1;
   const noun={one:'участник',few:'участника',many:'участников',other:'участников'}[peoplePlural.select(count)];
   peopleCount.textContent=count+' '+noun+' · включая вас';
@@ -1903,22 +1931,60 @@ roomPeoplePanel.addEventListener('change',async event=>{
     if(!pendingRoleRooms.has(roomId)) roomPeoplePanel.querySelectorAll('select').forEach(el=>{el.disabled=false;});
   }
 });
-function renderRecipients(parts){
-  const bar=recipientBar;
-  const agents=(parts||[]).filter(p=>p&&p.agent_id&&mentionToken(p.agent_id));
-  const key=JSON.stringify(agents.map(p=>[p.agent_id,p.name,roomActivityLabel(p),personNote(p.agent_id)]));
+function renderRecipients(destination){
+  recipientBar.hidden=!roomId || roomId===supportRoomId;
+  if(recipientBar.hidden) return;
+  const {agent,reason,error}=destination;
+  const main=findMember(roomDetail?.conductor_agent_id);
+  const agents=activeRecipients.filter(p=>p.agent_id!==agent?.agent_id && mentionToken(p.agent_id));
+  if(main && main.agent_id!==agent?.agent_id && !agents.some(p=>p.agent_id===main.agent_id)) agents.unshift(main);
+  const offline=agent && agent.online!==true && !agent.listenerReady;
+  const sending=sendingRooms.has(roomId);
+  const selectedLabel=error || agent?.name || 'В комнату';
+  const detail=error || [selectedLabel,reason,offline?'связь не подтверждена':''].filter(Boolean).join(' · ');
+  const key=JSON.stringify([agent?.agent_id,detail,main?.agent_id,draftRecipient,sending,
+    agents.map(p=>[p.agent_id,p.name,roomActivityLabel(p),p.online,p.listenerReady,personNote(p.agent_id)])]);
   if(key===rcpKey) return; rcpKey=key;
-  if(!agents.length){ bar.hidden=true; bar.innerHTML=''; return; }
-  bar.innerHTML='<span style="font-size:12px;color:var(--mut)">Кому:</span>'+agents.map(p=>{
-    const disp=p.name, token=mentionToken(p.agent_id);
-    const dot=p.online===true||p.listenerReady?'<i class="pdot"></i>':'';
+  const mark=error || offline ? '⚠' : '✓';
+  const tag=offline ? 'Нет сигнала' : reason;
+  const currentMarkup=`<span class="rcp-mark" aria-hidden="true">${mark}</span><span class="rcp-name" title="${H(detail)}">${H(selectedLabel)}</span>${
+    tag ? `<span class="rcp-reason" title="${H(detail)}">${H(tag)}</span>` : ''}`;
+  if(recipientCurrent.innerHTML!==currentMarkup) recipientCurrent.innerHTML=currentMarkup;
+  recipientCurrent.dataset.warning=String(Boolean(error || offline));
+  recipientCurrent.setAttribute('aria-label',detail);
+  recipientReset.hidden=!draftRecipient;
+  recipientReset.disabled=sending;
+  const focused=recipientChoices.ownerDocument.activeElement?.dataset.recipient;
+  const scroll=recipientChoices.scrollLeft;
+  recipientChoices.innerHTML=agents.map(p=>{
+    const dot=p.online===true||p.listenerReady?'<i class="pdot" aria-hidden="true"></i>':'';
     const note=personNote(p.agent_id);
-    const ttl=roomActivityLabel(p)+(note?' · '+note:'');
-    return `<button type="button" class="rcp-chip" data-token="${H(token)}" title="${H(ttl)}">${dot}@${H(disp)}${note?` <span class="rcp-note">${H(note)}</span>`:''}</button>`;
+    const principal=p.agent_id===main?.agent_id?' · основной':'';
+    const ttl=roomActivityLabel(p)+(note?' · '+note:'')+principal;
+    return `<button type="button" class="rcp-chip" data-recipient="${H(p.agent_id)}" title="${H(ttl)}"${sending?' disabled':''}>${dot}${H(p.name)}${note?` <span class="rcp-note">${H(note)}</span>`:''}${principal}</button>`;
   }).join('');
-  bar.hidden=false;
-  bar.querySelectorAll('.rcp-chip').forEach(ch=>ch.addEventListener('click',()=>insertMention(ch.getAttribute('data-token'))));
+  recipientChoices.scrollLeft=scroll;
+  if(focused) recipientChoices.querySelector(`[data-recipient="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+  recipientSelect.innerHTML='<option value="">Другие</option>'+agents.map(p=>
+    `<option value="${H(p.agent_id)}">${H(p.name)}${p.agent_id===main?.agent_id?' · основной':''}</option>`).join('');
+  recipientSelect.hidden=!agents.length;
+  recipientSelect.disabled=sending;
 }
+function chooseRecipient(id){
+  if(sendingRooms.has(roomId)) return;
+  draftRecipient=id;
+  updateComposer();
+  box.focus();
+}
+recipientChoices.addEventListener('click',event=>{
+  const choice=event.target.closest('button[data-recipient]');
+  if(choice) chooseRecipient(choice.dataset.recipient);
+});
+recipientSelect.addEventListener('change',()=>{
+  if(recipientSelect.value) chooseRecipient(recipientSelect.value);
+  recipientSelect.value='';
+});
+recipientReset.addEventListener('click',()=>chooseRecipient(null));
 function insertMention(token){
   const m='@'+token+' ';
   const cur=box.value;
@@ -1946,7 +2012,11 @@ function roomDestination(text){
   const unknown=agents.indexOf(null);
   if(unknown!==-1) return {error:'Нет участника @'+mentions[unknown]+' в этой комнате.'};
   if(new Set(agents).size>1) return {error:'Выберите одного адресата.'};
-  if(agents.length) return {agent:agents[0], reason:'упоминание'};
+  if(agents.length) return {agent:agents[0], reason:'по @'};
+  if(draftRecipient){
+    const chosen=findMember(draftRecipient);
+    return chosen ? {agent:chosen,reason:'разово'} : {error:'Выбранный участник больше не в комнате.'};
+  }
   const replyAgent=replyTo?.kind!=='Мнение' ? findMember(replyTo?.authorId) : null;
   if(replyAgent) return {agent:replyAgent,reason:'ответ'};
   const principal=findMember(roomDetail.conductor_agent_id);
@@ -2093,8 +2163,9 @@ async function submit(){
   if(selected.error) return;
   const text=withReply(t);
   sendingRooms.add(target);
+  if(typingEl?.dataset.mode==='sent' && !typingLabels.length) hideTyping();
   composerNote.textContent='';
-  writeDraft(target,{text:'',attachments:[],reply:null});
+  writeDraft(target,{text:'',attachments:[],reply:null,recipient:draft.recipient});
   // В ветке техподдержки добавляем скрытый @dsdsd — сообщение уходит мне в inbox с уведомлением.
   const out = (target===supportRoomId) ? (text+' @dsdsd') : text;
   const body=target===supportRoomId ? {text:out} : {text:out,target_agent_id:selected.agent?.agent_id||null};
@@ -2103,17 +2174,26 @@ async function submit(){
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!response.ok) throw new Error('post failed');
     clearAtt(draft.attachments);
+    if(draft.recipient){
+      const current=readDraft(target);
+      writeDraft(target,{...current,recipient:null});
+    }
     if(roomId===target){
       await refresh(false);
       if(roomId===target){
-        if(selected.agent || target===supportRoomId) showTyping(text,undefined,selected.agent?.agent_id);
+        if(selected.agent && selected.agent.online!==true && !selected.agent.listenerReady){
+          composerNote.textContent='Сообщение в комнате. Связь с адресатом не подтверждена.';
+        }else if(selected.agent || target===supportRoomId){
+          showTyping(text,undefined,selected.agent?.agent_id);
+        }
         setTimeout(()=>{ if(roomId===target) refresh(false); },800);
       }
     }
   }catch(e){
     const current=readDraft(target);
     writeDraft(target,{text:[draft.text,current.text].filter(Boolean).join('\n'),
-      attachments:[...draft.attachments,...current.attachments],reply:current.reply||draft.reply});
+      attachments:[...draft.attachments,...current.attachments],reply:current.reply||draft.reply,
+      recipient:draft.recipient});
     if(roomId===target) composerNote.textContent='Отправку не удалось подтвердить. Черновик сохранён.';
   }finally{
     sendingRooms.delete(target);
@@ -2144,30 +2224,32 @@ function capMbFor(file, emoji){
 let pendingAtt=[];   // {mid,name,emoji,size,url}
 const roomDrafts=new Map(), sendingRooms=new Set(), pendingUploads=new Map();
 function readDraft(id){
-  return id===roomId ? {text:box.value,attachments:pendingAtt,reply:replyTo} :
-    roomDrafts.get(id)||{text:'',attachments:[],reply:null};
+  return id===roomId ? {text:box.value,attachments:pendingAtt,reply:replyTo,recipient:draftRecipient} :
+    roomDrafts.get(id)||{text:'',attachments:[],reply:null,recipient:null};
 }
 function writeDraft(id,draft){
   if(id===roomId){
     box.value=draft.text;
     pendingAtt=draft.attachments;
     replyTo=draft.reply;
+    draftRecipient=draft.recipient;
     renderReplyBar();
     renderAtt();
     updateComposer();
-  }else if(draft.text || draft.attachments.length || draft.reply){
+  }else if(draft.text || draft.attachments.length || draft.reply || draft.recipient){
     roomDrafts.set(id,draft);
   }else{
     roomDrafts.delete(id);
   }
 }
 function switchRoomDraft(id){
-  if(roomId && (box.value || pendingAtt.length || replyTo)) roomDrafts.set(roomId,readDraft(roomId));
+  if(roomId && (box.value || pendingAtt.length || replyTo || draftRecipient)) roomDrafts.set(roomId,readDraft(roomId));
   const next=readDraft(id);
   roomDrafts.delete(id);
   box.value=next.text;
   pendingAtt=next.attachments;
   replyTo=next.reply;
+  draftRecipient=next.recipient;
   renderReplyBar();
   composerNote.textContent='';
   renderAtt();
@@ -2278,13 +2360,7 @@ function autosize(){ box.style.height='auto'; box.style.height=Math.min(box.scro
 function updateComposer(){
   const uploading=pendingUploads.has(roomId);
   const destination=roomDestination(box.value);
-  const p=destination.agent;
-  const offline=p && p.online!==true && !p.listenerReady;
-  const recipientText=destination.error || (p ?
-    'Получатель: '+p.name+' · '+destination.reason+(offline?' · связь не подтверждена':'') : 'В комнату');
-  if(roomRecipient.textContent!==recipientText) roomRecipient.textContent=recipientText;
-  roomRecipient.hidden=!roomId || roomId===supportRoomId;
-  roomRecipient.dataset.warning=String(Boolean(offline || destination.error));
+  renderRecipients(destination);
   box.placeholder=uploading?'Загрузка…':replyTo?kindOf(replyTo.kind).hint:'Сообщение…';
   send.disabled=!roomId || Boolean(destination.error) || (!box.value.trim() && !pendingAtt.length) || uploading || sendingRooms.has(roomId);
   autosize();
