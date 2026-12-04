@@ -149,3 +149,20 @@ async def test_webchat_post_uses_one_route_without_copying_the_conductor(room_ro
     for index, (message, target, _) in enumerate(posts):
         prefix = f"@{target} " if target and not message.startswith(f"@{target} ") else ""
         assert actual_text[ids[index]] == prefix + message
+
+    reply_id = await pool.fetchval(
+        "INSERT INTO room_messages (room_id, from_agent, text, msg_type, parent_id, metadata) "
+        "VALUES ($1::uuid, 'kimi-code', 'Ответ', 'message', $2::uuid, "
+        "'{\"target_agent_id\":\"qa-reviewer\"}'::jsonb) RETURNING id::text",
+        rid, ids[-1],
+    )
+    detail = await client.get(room + "/detail")
+    assert detail.is_success
+    by_id = {message["id"]: message for message in detail.json()["messages"]}
+    for msg_id, (_, target, _) in zip(ids, posts, strict=True):
+        assert by_id[msg_id]["is_owner_message"] is True
+        assert by_id[msg_id]["target_agent_id"] == target
+    assert by_id[reply_id]["parent_id"] == ids[-1]
+    assert by_id[reply_id]["is_owner_message"] is False
+    assert "target_agent_id" not in by_id[reply_id]
+    assert "target_agent_id" not in by_id[response.json()["message_id"]]

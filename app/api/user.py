@@ -444,6 +444,7 @@ async def get_my_room_detail(room_id: str, request: Request):
             mrows = await conn.fetch(
                 """
                 SELECT m.id::text AS id, m.from_agent, m.text, m.created_at,
+                       m.parent_id::text AS parent_id,
                        s.agent_label,
                        -- Происхождение реплики. Владельческая страница читает
                        -- сообщения ЭТИМ запросом, а не через rooms-сервис —
@@ -476,6 +477,9 @@ async def get_my_room_detail(room_id: str, request: Request):
                 # Пусто = «не помечено», а не «живая сессия».
                 d["origin"] = meta.get("origin")
                 d["origin_model"] = meta.get("model")
+                d["is_owner_message"] = fa.casefold() == f"owner:{user.email}".casefold()
+                if d["is_owner_message"] and "target_agent_id" in meta:
+                    d["target_agent_id"] = meta["target_agent_id"]
                 messages.append(d)
         except Exception as e:
             logger.info("room_detail messages_skip room=%s err=%s", room_id, e)
@@ -898,11 +902,11 @@ async def _post_owner_message_with_target(conn, room_id, from_agent, body):
                 message = f"@{agent_id} {message}"
         message_id = await conn.fetchval(
             """
-            INSERT INTO room_messages (room_id, from_agent, text, msg_type)
-            VALUES ($1::uuid, $2, $3, 'message')
+            INSERT INTO room_messages (room_id, from_agent, text, msg_type, metadata)
+            VALUES ($1::uuid, $2, $3, 'message', jsonb_build_object('target_agent_id', $4::text))
             RETURNING id::text
             """,
-            room_id, from_agent, message,
+            room_id, from_agent, message, agent_id,
         )
         if channel == "inbox":
             payload = {

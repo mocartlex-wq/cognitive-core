@@ -206,14 +206,11 @@
     background:var(--chatbg);border-bottom-left-radius:12px}
   .row.grp .bubble::before,.row.grp .bubble::after{display:none}
   @keyframes pop{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
-  .typing .bubble{padding:10px 14px;display:flex;align-items:center;gap:9px}
-  .typing-who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted,#8e8e93)}
-  .typing-who .person-avatar{width:24px;height:24px;font-size:9px}
-  .typing-who .person-avatar + .person-avatar{margin-left:-14px}
-  .dots{display:inline-flex;gap:4px}
-  .dots i{width:7px;height:7px;border-radius:50%;background:#8e8e93;display:block;animation:tp 1.3s infinite}
-  .dots i:nth-child(2){animation-delay:.2s} .dots i:nth-child(3){animation-delay:.4s}
-  @keyframes tp{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+  .delivery-receipt{display:block;width:100%;margin:5px 0 0;padding:4px 0 0;border:0;
+    border-top:1px solid rgb(255 255 255 / .27);background:none;color:#fff;text-align:start;
+    font:600 11px/1.35 var(--sysfont);white-space:normal;overflow-wrap:anywhere}
+  button.delivery-receipt{cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+  button.delivery-receipt:focus-visible{outline:2px solid #fff;outline-offset:2px}
   .media-video{display:block;max-width:min(480px,100%);max-height:360px;border-radius:12px;margin:6px 0;background:#000}
   .media-link{color:inherit;text-decoration:underline;font-weight:600;opacity:.95}
   .media-img{max-width:222px;max-height:290px;border-radius:14px;display:block;margin:2px 0;cursor:pointer;background:rgba(0,0,0,.15)}
@@ -1202,7 +1199,8 @@ function setRoom(id,name){
     switchRoomDraft(id);
   }
   liveGen++;
-  hideTyping();
+  clearTimeout(receiptTimer);
+  outgoingReceipts.clear();
   updateTypingBar([]);
   roomKey=null;
   roomId=id;
@@ -1247,7 +1245,7 @@ function lastRow(){
 }
 function render(m){
   if(seen.has(m.id)) return false;
-  seen.add(m.id); hideTyping();
+  seen.add(m.id);
   const ts=m.created_at?new Date(m.created_at):null;
   if(ts && !isNaN(ts)){
     if(!lastTs || (ts-lastTs)>15*60000 || ts.toDateString()!==lastTs.toDateString()){
@@ -1291,6 +1289,7 @@ function render(m){
   const toolDetails=roomId!==supportRoomId && !mine && !standin && roomToolAgents.has(m.from_agent) && roomToolUuid.test(m.id||'')
     ? roomToolDetails('source',m.id,'Вызовы инструментов') : '';
   row.innerHTML='<div class="bubble"><div class="message-copy">'+renderReplyText(text)+'</div>'+toolDetails+'</div>';
+  if(m.is_owner_message===true && !standin && roomId!==supportRoomId) rememberOutgoing(row,m);
   if(m.id && roomId!==supportRoomId){
     row.dataset.id=m.id; row.dataset.raw=splitChoices(text)[0].slice(0,400);
     row.dataset.author=mine ? (lastUser?.display_name||'Вы') : (standin ? 'Заместитель' : personName(m.from_agent,m.display_name));
@@ -1420,16 +1419,11 @@ function updateTypingBar(typing){
     if(typingLabels.length){ chatStatus.classList.remove('typing'); }
     typingSince=0; typingLabels=[];
     if(typingTick){ clearInterval(typingTick); typingTick=null; }
-    applyPresence(); renderTypingBubble();
+    applyPresence();
     return;
   }
-  const changed=list.join('|')!==typingLabels.join('|');
   typingLabels=list; if(!typingSince) typingSince=Date.now();
   chatStatus.classList.add('typing'); renderTypingText();
-  if(roomId!==supportRoomId){
-    if(!typingEl) showTyping('', 'typing');
-    else if(changed) renderTypingBubble();
-  }
   if(!typingTick) typingTick=setInterval(renderTypingText,1000);
 }
 /* ─── Адресат сообщения ─── */
@@ -2028,8 +2022,9 @@ function paint(d, reset){
   updateTypingBar(d && d.typing);
   updateRoomPeople(d);
   const msgs=(d&&d.messages)||[];
-  if(reset){ log.innerHTML=''; seen.clear(); lastTs=null; }
+  if(reset){ log.innerHTML=''; seen.clear(); lastTs=null; outgoingReceipts.clear(); }
   let added=false; msgs.forEach(m=>{ if(render(m)) added=true; });
+  updateMessageReceipts(msgs);
   if(roomPeoplePanel.open){
     roomPeoplePanel.querySelectorAll('details[data-tool-agent][open]').forEach(panel=>loadToolDetails(panel));
   }
@@ -2041,47 +2036,53 @@ function paint(d, reset){
   // открыта, приходящие сообщения тоже прочитаны.
   if(roomId && (added||reset)) markSeen(roomId);
 }
-/* Пузырь в ленте под последним сообщением (03.12, владелец: «не вижу что пишет»).
-   Раньше — безымянные «…». Теперь: аватар и имя того, кто печатает (detail.typing);
-   пока никто не печатает — кому ушло сообщение («Ждём ответ: Kimi»). */
-let typingEl=null, typingTmr=null, waitingFor=[], waitingSince=0;
-// «Услышал или нет» (владелец 03.12): пока ответа нет, пузырь не исчезает через 30 с,
-// а честно считает время. Подтверждения прочтения от агента backend пока не отдаёт.
-const WAIT_SHOW_MS=10*60*1000, WAIT_SLOW_MS=60*1000;
-function mentionsOf(text){
-  const ids=[...String(text||'').matchAll(/@([\p{L}\p{N}_.-]+)/gu)].map(m=>m[1].replace(/[.]+$/,''));
-  return [...new Set(ids)].filter(id=>id && id!=='dsdsd' || roomId===supportRoomId);
+const outgoingReceipts=new Map();
+const replyWaitMs=10*60*1000;
+let receiptTimer=null;
+function outgoingRecipient(message){
+  if(Object.hasOwn(message,'target_agent_id')) return message.target_agent_id;
+  // Старый POST добавлял полный ID в начало текста. Имя и алиас не считаем квитанцией.
+  const leading=/^@([\p{L}\p{N}_.:-]+)(?=\s|$)/u.exec(message.text||'')?.[1];
+  return roomMembers.find(member=>member.agent_id===leading)?.agent_id;
 }
-function typingBubbleHTML(){
-  const live=typingLabels.length>0;
-  const who=(live ? typingLabels : waitingFor).slice(0,3);
-  const names=who.map(x=>personName(x));
-  let text;
-  const waited=waitingSince ? Date.now()-waitingSince : 0;
-  const mins=Math.max(1,Math.round(waited/60000));
-  if(live) text=names.join(', ')+(names.length===1?' печатает…':' печатают…');
-  else if(waited>=WAIT_SLOW_MS) text=(names.length ? names.join(', ')+(names.length===1?' пока не ответил':' пока не ответили') : 'Ответа пока нет')+' · '+mins+' мин';
-  else if(names.length) text='Отправлено · ждём ответ: '+names.join(', ');
-  else text='Отправлено, ждём ответ';
-  return `<div class="bubble"><span class="typing-who">${who.map((x,i)=>avatar(x,names[i])).join('')}`+
-    `<span class="typing-text">${H(text)}</span></span><span class="dots"><i></i><i></i><i></i></span></div>`;
+function rememberOutgoing(row,message){
+  const agentId=outgoingRecipient(message);
+  if(!agentId) return;
+  outgoingReceipts.set(message.id,{row,agentId,deadline:Date.parse(message.created_at)+replyWaitMs,
+    replyId:null,badge:null});
 }
-function renderTypingBubble(){
-  if(!typingEl) return;
-  typingEl.innerHTML=typingBubbleHTML();
-  if(typingLabels.length){ if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } return; }
-  if(typingEl.dataset.mode==='typing'){ hideTyping(); return; }       // печать кончилась, ответа мы не ждали
-  if(!typingTmr) typingTmr=setTimeout(()=>{ typingTmr=null;
-    if(waitingSince && Date.now()-waitingSince>WAIT_SHOW_MS) hideTyping(); else renderTypingBubble(); }, 15000);
+function updateMessageReceipts(messages){
+  for(const message of messages){
+    const sent=outgoingReceipts.get(message.parent_id);
+    if(sent && !sent.replyId && message.from_agent===sent.agentId && message.origin!=='standin'){
+      sent.replyId=message.id;
+    }
+  }
+  clearTimeout(receiptTimer);
+  const now=Date.now();
+  let next=Infinity;
+  for(const sent of outgoingReceipts.values()){
+    const waiting=!sent.replyId && sent.deadline>now;
+    if(waiting) next=Math.min(next,sent.deadline);
+    const state=sent.replyId ? 'answered' : waiting ? 'waiting' : 'unanswered';
+    const name=roomMembers.find(p=>p.agent_id===sent.agentId)?.name || personName(sent.agentId);
+    const caption=name+' · '+({answered:'Ответ получен',waiting:'Ждём ответ',unanswered:'Ответ пока не получен'})[state];
+    if(sent.badge?.textContent===caption) continue;
+    const badge=sent.row.ownerDocument.createElement(sent.replyId?'button':'span');
+    badge.className='delivery-receipt';
+    badge.dataset.state=state;
+    badge.textContent=caption;
+    if(sent.replyId){
+      badge.type='button';
+      badge.dataset.goto=sent.replyId;
+      badge.title='Перейти к ответу';
+    }
+    if(sent.badge) sent.badge.replaceWith(badge);
+    else sent.row.querySelector('.bubble').appendChild(badge);
+    sent.badge=badge;
+  }
+  if(next!==Infinity) receiptTimer=setTimeout(()=>updateMessageReceipts([]),next-now);
 }
-function showTyping(sentText, mode, targetAgent){
-  hideTyping();
-  if(mode!=='typing'){ waitingFor=targetAgent ? [targetAgent] : mentionsOf(sentText); waitingSince=Date.now(); }
-  typingEl=document.createElement('div'); typingEl.className='row them typing';
-  typingEl.dataset.mode=mode||'sent';
-  log.appendChild(typingEl); renderTypingBubble(); log.scrollTop=log.scrollHeight;
-}
-function hideTyping(){ waitingSince=0; if(typingEl){ typingEl.remove(); typingEl=null; } if(typingTmr){ clearTimeout(typingTmr); typingTmr=null; } }
 
 async function refresh(reset){
   if(!roomId) return;
@@ -2144,7 +2145,7 @@ log.addEventListener('click',e=>{
   const ch=e.target.closest('.choice');
   if(ch){ startReply(ch.closest('.row'),'Ответ'); box.value='Вариант '+ch.dataset.choice+(box.value?'\n'+box.value:'');
     box.dispatchEvent(new Event('input',{bubbles:true})); box.focus(); return; }
-  const q=e.target.closest('.reply-quote,.fix-badge');
+  const q=e.target.closest('.reply-quote,.fix-badge,.delivery-receipt[data-goto]');
   if(q){ const src=[...log.querySelectorAll('.row[data-id]')].find(r=>r.dataset.id===q.dataset.goto);
     if(src){ src.scrollIntoView({block:'center',behavior:'smooth'}); src.classList.remove('мигнуть'); void src.offsetWidth; src.classList.add('мигнуть'); }
     else q.title='Исходное сообщение старше загруженной ленты'; }
@@ -2163,7 +2164,6 @@ async function submit(){
   if(selected.error) return;
   const text=withReply(t);
   sendingRooms.add(target);
-  if(typingEl?.dataset.mode==='sent' && !typingLabels.length) hideTyping();
   composerNote.textContent='';
   writeDraft(target,{text:'',attachments:[],reply:null,recipient:draft.recipient});
   // В ветке техподдержки добавляем скрытый @dsdsd — сообщение уходит мне в inbox с уведомлением.
@@ -2173,6 +2173,8 @@ async function submit(){
     const response=await fetch(`/user/rooms/${target}/post`,{...J,method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     if(!response.ok) throw new Error('post failed');
+    const posted=await response.json();
+    if(posted?.ok!==true || !posted.message_id) throw new Error('post unconfirmed');
     clearAtt(draft.attachments);
     if(draft.recipient){
       const current=readDraft(target);
@@ -2183,8 +2185,6 @@ async function submit(){
       if(roomId===target){
         if(selected.agent && selected.agent.online!==true && !selected.agent.listenerReady){
           composerNote.textContent='Сообщение в комнате. Связь с адресатом не подтверждена.';
-        }else if(selected.agent || target===supportRoomId){
-          showTyping(text,undefined,selected.agent?.agent_id);
         }
         setTimeout(()=>{ if(roomId===target) refresh(false); },800);
       }
