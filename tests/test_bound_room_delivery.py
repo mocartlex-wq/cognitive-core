@@ -2,8 +2,10 @@
 
 import asyncio
 import hashlib
+import importlib.util
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -22,6 +24,7 @@ async def bound_room(monkeypatch):
         pytest.skip("COGCORE_TEST_DB_URL is required")
     owner, guest, room = uuid4(), uuid4(), uuid4()
     member = "fixture-agent-" + str(guest)
+    transport = "fixture-transport-" + str(owner)
     token = "fixture-token-" + str(owner)
     guest_key = "fixture-guest-" + str(guest)
     tokens = {"setup": "fixture-setup-token", "crm": "fixture-crm-token", "kimi": "fixture-kimi-token"}
@@ -44,9 +47,10 @@ async def bound_room(monkeypatch):
     try:
         for uid in (owner, guest):
             await pool.execute("INSERT INTO accounts(user_id,email) VALUES ($1,$2)", uid, f"{uid}@example.test")
-        await pool.execute("INSERT INTO agent_states(agent_id,owner_user_id) VALUES ($1,$2)", member, guest)
+        await pool.executemany("INSERT INTO agent_states(agent_id,owner_user_id) VALUES ($1,$2)",
+                               [(member,guest),(transport,owner)])
         await pool.executemany("INSERT INTO agent_keys(api_key,agent_id,owner_user_id) VALUES ($1,$2,$3)",
-                               [(token,"codex-desktop",owner),(guest_key,"codex-desktop",guest)])
+                               [(token,transport,owner),(guest_key,transport,guest)])
         await pool.execute(
             """
             INSERT INTO rooms(id,name,api_key,created_by,owner_user_id,is_public,room_mode,conductor_agent_id)
@@ -59,8 +63,8 @@ async def bound_room(monkeypatch):
                 "VALUES ($1,$2,'bound-room-listener',NULL)", room, route_id,
             )
             await pool.execute(
-                "INSERT INTO room_bound_routes VALUES ($1,$2,'codex-desktop',$3,$4)",
-                room, route_id, f"Local {route_id}", hashlib.sha256(secret.encode()).hexdigest(),
+                "INSERT INTO room_bound_routes VALUES ($1,$2,$3,$4,$5)",
+                room, route_id, transport, f"Local {route_id}", hashlib.sha256(secret.encode()).hexdigest(),
             )
         await pool.execute("INSERT INTO room_participants(room_id,agent_id) VALUES ($1,$2)",room,member)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url="http://fixture.test") as client:
@@ -69,7 +73,7 @@ async def bound_room(monkeypatch):
         await pool.execute("DELETE FROM room_bound_routes WHERE room_id=$1", room)
         await pool.execute("DELETE FROM rooms WHERE id=$1", room)
         await pool.execute("DELETE FROM agent_keys WHERE api_key IN ($1,$2)", token, guest_key)
-        await pool.execute("DELETE FROM agent_states WHERE agent_id=$1", member)
+        await pool.execute("DELETE FROM agent_states WHERE agent_id IN ($1,$2)", member, transport)
         await pool.execute("DELETE FROM accounts WHERE user_id IN ($1,$2)", owner, guest)
         await pool.close()
 
@@ -174,3 +178,28 @@ async def test_claim_keeps_unseen_messages_and_expires_from_first_delivery(bound
     late = await client.post(f"/room-delivery/{room}/crm/reply",
                              json={"delivery_id":first,"text":"Поздний ответ"},headers=headers)
     assert late.is_success and late.json()["parent_id"] == first
+
+
+@pytest.mark.asyncio
+async def test_bound_room_key_is_rejected_by_legacy_rooms_service(bound_room, monkeypatch):
+    _, pool, room, *_ = bound_room
+    path = Path(__file__).resolve().parents[1] / "scripts" / "cognitive-rooms.py"
+    spec = importlib.util.spec_from_file_location("legacy_rooms_bound_test", path)
+    legacy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(legacy)
+    loop = asyncio.get_running_loop()
+
+    def pg(query, params=None):
+        rows = asyncio.run_coroutine_threadsafe(pool.fetch(query.replace("%s", "$1"), *params), loop).result(10)
+        return [[str(value) if value is not None else "" for value in row] for row in rows], None
+
+    monkeypatch.setattr(legacy, "pg", pg)
+    assert await asyncio.to_thread(legacy.get_room_by_key, f"fixture-{room}") is None
+    ordinary = uuid4()
+    await pool.execute("INSERT INTO rooms(id,name,api_key,created_by) VALUES($1,'Legacy fixture',$2,'fixture')",
+                       ordinary, f"fixture-{ordinary}")
+    try:
+        detail = await asyncio.to_thread(legacy.get_room_by_key, f"fixture-{ordinary}")
+        assert detail["room_id"] == str(ordinary)
+    finally:
+        await pool.execute("DELETE FROM rooms WHERE id=$1",ordinary)

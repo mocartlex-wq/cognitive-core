@@ -24,7 +24,6 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from app.api.room_delivery import ROOM_MODE
-
 from app.db.postgres import get_pool
 from app.security.middleware import require_user
 
