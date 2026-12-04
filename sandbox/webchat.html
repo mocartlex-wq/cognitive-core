@@ -80,7 +80,7 @@
   .room-title-button:focus-visible,#roomRename :is(button,input):focus-visible{
     outline:2px solid var(--sent);outline-offset:1px}
   .chat-head.is-renaming .ttl{flex:1}
-  #roomRename{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;width:min(100%,360px)}
+  #roomRename{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;width:min(100%,420px)}
   #roomTitleLabel[hidden],#roomRename[hidden],#roomRenameNote:empty{display:none}
   #roomRename input,#roomRename button{min-width:0;min-height:32px;padding:3px 6px;
     color:var(--ink);background:var(--chatbg);border:1px solid var(--кромка);border-radius:7px;font:inherit}
@@ -88,16 +88,10 @@
   #roomRename button[type=submit]{background:var(--sent);border-color:transparent;color:#fff}
   #roomRename button:disabled{opacity:.55;cursor:default}
   #roomRenameNote{grid-column:1/-1;color:var(--mut);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
-  @media(max-width:899px){
-    .chat-head.is-renaming :is(.ava,.room-people-trigger,#roomInfo,#openChatFloat){display:none}
-  }
-  @container room-lane (max-width:560px){
-    .chat-head.is-renaming :is(.ava,.room-people-trigger,#roomInfo,#openChatFloat){display:none}
-  }
-  .chat-float .chat-head.is-renaming .room-people-trigger{display:none}
-  @container room-lane (max-width:360px){
-    .chat-head.is-renaming .float-actions button:first-child{display:none}
-  }
+  /* Give the title input the header while editing. Restore the other actions
+     when saving or closing the editor, including in the floating window. */
+  .chat-head.is-renaming :is(.ava,.room-people-trigger,#roomInfo,#openChatFloat),
+  .chat-float .chat-head.is-renaming #collapseChatFloat{display:none}
   .room-people-trigger{display:flex;align-items:center;gap:8px;max-width:49%;min-height:42px;padding:4px 8px;
     border:1px solid var(--кромка);border-radius:11px;background:var(--поле);color:var(--ink);
     font:inherit;text-align:left;cursor:pointer}
