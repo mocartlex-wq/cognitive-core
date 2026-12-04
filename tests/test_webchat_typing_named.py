@@ -1,4 +1,4 @@
-"""Пузырь «печатает» в веб-чате именованный (03.12, владелец: «не вижу что пишет»)."""
+"""Independent delivery state and live typing in the owner webchat."""
 import json
 import re
 import shutil
@@ -11,43 +11,49 @@ HTML = (Path(__file__).resolve().parents[1] / "sandbox" / "webchat.html").read_t
 
 
 def _func(name: str) -> str:
-    m = re.search(r"\nfunction " + name + r"\(.*?\n}\n", HTML, re.S)
-    assert m, name
-    return m.group(0)
+    matched = re.search(r"\nfunction " + name + r"\(.*?\n}\n", HTML, re.S)
+    assert matched, name
+    return matched.group(0)
 
 
-def test_bubble_is_not_anonymous_dots():
-    assert "typingEl.innerHTML='<div class=\"bubble\"><span class=\"dots\">" not in HTML
-    assert "typing-who" in _func("typingBubbleHTML")
-    assert "showTyping(text,undefined,selected.agent?.agent_id)" in HTML
-
-
-def test_typing_bar_drives_bubble():
-    body = _func("updateTypingBar")
-    assert "showTyping('', 'typing')" in body and "renderTypingBubble()" in body
+def test_live_typing_consumes_server_snapshot():
+    assert "updateTypingBar(d && d.typing)" in _func("paint")
+    assert "renderTypingText()" in _func("updateTypingBar")
+    assert "showTyping(" not in HTML
+    assert "waitingFor" not in HTML
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="нужен node")
-def test_bubble_text_in_node():
-    код = "\n".join([
-        "const H=s=>String(s);",
-        "const personNames=new Map([['kimi-code','Kimi'],['codex-desktop','GPT (Codex)']]);",
-        "const personColors=['#000'];const initials=n=>n.slice(0,2);",
-        "let typingLabels=[], waitingFor=[], waitingSince=0, roomId='r', supportRoomId='s';",
-        "const WAIT_SHOW_MS=600000, WAIT_SLOW_MS=60000;",
-        _func("personName"), _func("avatar"), _func("mentionsOf"), _func("typingBubbleHTML"),
-        "const out={};",
-        "waitingFor=mentionsOf('проверь @kimi-code и @dsdsd.'); out.wait=typingBubbleHTML(); out.ids=waitingFor;",
-        "waitingSince=Date.now()-3*60000; out.slow=typingBubbleHTML(); waitingSince=Date.now();",
-        "waitingFor=[]; out.none=typingBubbleHTML();",
-        "typingLabels=['codex-desktop']; out.live=typingLabels.length&&typingBubbleHTML();",
-        "console.log(JSON.stringify(out));",
+def test_receipts_match_message_id_and_author_independently():
+    code = "\n".join([
+        "const outgoingReceipts=new Map(), replyWaitMs=600000;",
+        "let receiptTimer=null, now=0;",
+        "Date.now=()=>now; function setTimeout(fn,delay){return [fn,delay];} function clearTimeout(){}",
+        "const roomMembers=[{agent_id:'kim',name:'Kimi'},{agent_id:'gpt',name:'GPT'}];",
+        "function personName(id){return id;}",
+        _func("outgoingRecipient"), _func("rememberOutgoing"), _func("updateMessageReceipts"),
+        "function makeRow(){const row={};",
+        "row.ownerDocument={createElement:()=>({dataset:{},replaceWith:x=>{row.badge=x;}})};",
+        "row.querySelector=()=>({appendChild:x=>{row.badge=x;}});return row;}",
+        "const first=makeRow(), second=makeRow(), third=makeRow();",
+        "rememberOutgoing(first,{id:'one',target_agent_id:'kim',created_at:new Date(0)});",
+        "rememberOutgoing(second,{id:'two',target_agent_id:'kim',created_at:new Date(0)});",
+        "rememberOutgoing(third,{id:'three',text:'@gpt Проверка',created_at:new Date(0)});",
+        "updateMessageReceipts([{id:'wrong',parent_id:'one',from_agent:'gpt'},",
+        "{id:'sub',parent_id:'one',from_agent:'kim',origin:'standin'},",
+        "{id:'answer-two',parent_id:'two',from_agent:'kim'}]);",
+        "const result={waiting:first.badge.dataset.state,second:second.badge.dataset.goto,",
+        "third:third.badge.textContent,deadline:receiptTimer[1]};",
+        "now=600001; receiptTimer[0](); result.expired=first.badge.textContent;",
+        "updateMessageReceipts([{id:'answer-one',parent_id:'one',from_agent:'kim'}]);",
+        "result.late=first.badge.dataset.goto;",
+        "result.explicitRoom=outgoingRecipient({target_agent_id:null,text:'@kim текст'});",
+        "console.log(JSON.stringify(result));",
     ])
-    r = subprocess.run(["node", "-e", код], capture_output=True, text=True, encoding="utf-8", timeout=30)
-    assert r.returncode == 0, r.stderr
-    out = json.loads(r.stdout)
-    assert out["ids"] == ["kimi-code"]
-    assert "ждём ответ: Kimi" in out["wait"] and "person-avatar" in out["wait"]
-    assert "Kimi пока не ответил · 3 мин" in out["slow"]                 # «услышал или нет» — честный счёт
-    assert "Отправлено, ждём ответ" in out["none"]
-    assert "GPT (Codex) печатает…" in out["live"]
+    proc = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == {
+        "waiting": "waiting", "second": "answer-two", "third": "GPT · Ждём ответ",
+        "deadline": 600000, "expired": "Kimi · Ответ пока не получен",
+        "late": "answer-one", "explicitRoom": None,
+    }
