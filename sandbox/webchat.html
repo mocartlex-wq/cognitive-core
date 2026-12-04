@@ -71,6 +71,33 @@
   .chat-head .ttl b{font-size:17px;line-height:1.25;font-weight:700}
   .chat-head .ttl small{font-size:12px;color:var(--mut)}
   #chatStatus:empty{display:none}
+  .room-title-button{display:flex;align-items:center;gap:6px;max-width:100%;
+    padding:0;border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer}
+  .room-title-button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .room-title-button i{font-size:13px;font-style:normal;color:var(--mut)}
+  .room-title-button:disabled{cursor:default}
+  .room-title-button:disabled i{display:none}
+  .room-title-button:focus-visible,#roomRename :is(button,input):focus-visible{
+    outline:2px solid var(--sent);outline-offset:1px}
+  .chat-head.is-renaming .ttl{flex:1}
+  #roomRename{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;width:min(100%,360px)}
+  #roomTitleLabel[hidden],#roomRename[hidden],#roomRenameNote:empty{display:none}
+  #roomRename input,#roomRename button{min-width:0;min-height:32px;padding:3px 6px;
+    color:var(--ink);background:var(--chatbg);border:1px solid var(--кромка);border-radius:7px;font:inherit}
+  #roomRename button{width:32px;cursor:pointer}
+  #roomRename button[type=submit]{background:var(--sent);border-color:transparent;color:#fff}
+  #roomRename button:disabled{opacity:.55;cursor:default}
+  #roomRenameNote{grid-column:1/-1;color:var(--mut);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+  @media(max-width:899px){
+    .chat-head.is-renaming :is(.ava,.room-people-trigger,#roomInfo,#openChatFloat){display:none}
+  }
+  @container room-lane (max-width:560px){
+    .chat-head.is-renaming :is(.ava,.room-people-trigger,#roomInfo,#openChatFloat){display:none}
+  }
+  .chat-float .chat-head.is-renaming .room-people-trigger{display:none}
+  @container room-lane (max-width:360px){
+    .chat-head.is-renaming .float-actions button:first-child{display:none}
+  }
   .room-people-trigger{display:flex;align-items:center;gap:8px;max-width:49%;min-height:42px;padding:4px 8px;
     border:1px solid var(--кромка);border-radius:11px;background:var(--поле);color:var(--ink);
     font:inherit;text-align:left;cursor:pointer}
@@ -695,7 +722,18 @@
         title="Показать комнаты" aria-label="Показать комнаты">Комнаты</button>
       <div class="peer">
         <div class="ava" id="chatAva">🧠</div>
-        <div class="ttl"><b id="chatName">Чат</b><small id="roomPeopleCount"></small><small id="chatStatus"></small><small class="float-mode" id="chatFloatMode" hidden></small></div>
+        <div class="ttl">
+          <b id="roomTitleLabel"><button class="room-title-button" id="editRoomName" type="button" disabled>
+            <span id="chatName">Чат</span><i aria-hidden="true">✎</i>
+          </button></b>
+          <form id="roomRename" hidden>
+            <input id="roomNameInput" type="text" aria-label="Название комнаты" maxlength="120" autocomplete="off">
+            <button type="submit" title="Сохранить название" aria-label="Сохранить название">✓</button>
+            <button id="cancelRoomName" type="button" title="Отменить переименование" aria-label="Отменить переименование">×</button>
+            <span id="roomRenameNote" role="status"></span>
+          </form>
+          <small id="roomPeopleCount"></small><small id="chatStatus"></small><small class="float-mode" id="chatFloatMode" hidden></small>
+        </div>
       </div>
       <button class="room-people-trigger" id="roomPeople" type="button" aria-haspopup="dialog"
         aria-controls="roomPeoplePanel" aria-expanded="false" hidden>
@@ -844,6 +882,15 @@ const log = document.getElementById('log');
 const box = document.getElementById('box');
 const send = document.getElementById('send');
 const roomTitle = document.getElementById('chatName');
+const roomTitleLabel = document.getElementById('roomTitleLabel');
+const roomNameButton = document.getElementById('editRoomName');
+const roomRenameForm = document.getElementById('roomRename');
+const roomNameInput = document.getElementById('roomNameInput');
+const cancelRoomName = document.getElementById('cancelRoomName');
+const roomRenameNote = document.getElementById('roomRenameNote');
+const saveRoomName = roomRenameForm.querySelector('button[type=submit]');
+let editingRoomName = null, roomNameRevision = 0;
+const pendingRoomNames = new Set();
 const recipientBar = document.getElementById('rcpBar');
 const recipientCurrent = document.getElementById('rcpCurrent');
 const recipientChoices = document.getElementById('rcpChoices');
@@ -1114,10 +1161,12 @@ document.getElementById('toRooms').addEventListener('click',()=>go('vRooms'));
 
 /* ─── Комнаты ─── */
 async function loadRooms({open=true}={}){
+  const revision=roomNameRevision;
   try{
     const r = await fetch('/user/rooms', J);
     if(r.status===401){ уйтиНаВход(); return; }
     const d = await r.json();
+    if(revision!==roomNameRevision) return;
     rooms = (d.items||[]).filter(x=>x.is_owner!==false);
     // Комната техподдержки — служебная, прячем её из списка «Комнаты».
     const sr=rooms.find(x=>(x.name||'').indexOf('🛟')===0 || x.name==='Техподдержка');
@@ -1195,6 +1244,8 @@ async function autoOpen(){
 }
 function setRoom(id,name){
   if(id!==roomId){
+    closeSheet();
+    finishRoomRename();
     restoreChatFloat(false);
     switchRoomDraft(id);
   }
@@ -1205,9 +1256,8 @@ function setRoom(id,name){
   roomKey=null;
   roomId=id;
   updateComposer();
-  roomTitle.textContent=name||'Чат';
+  showRoomName(name||'Чат');
   openFloatButton.disabled=false;
-  document.getElementById('chatAva').textContent=initials(name);
   chatStatus.textContent='';
   closeRoomPeople();
   roomRoleNote.textContent='';
@@ -2511,12 +2561,119 @@ document.getElementById('newRoom').addEventListener('click',async ()=>{
 });
 document.getElementById('roomInfo').addEventListener('click',()=>{ if(roomId) openRoomSettings(roomId); });
 
+function showRoomName(name){
+  roomTitle.textContent=name;
+  roomTitle.ownerDocument.getElementById('chatAva').textContent=initials(name);
+  if(!floatNotice.hidden) floatRoom.textContent=name;
+  roomNameButton.disabled=!roomId || roomId===supportRoomId || pendingRoomNames.has(roomId);
+  roomNameButton.title=roomNameButton.disabled?'':'Переименовать комнату';
+  roomNameButton.setAttribute('aria-label',roomNameButton.disabled?name:'Переименовать комнату «'+name+'»');
+}
+function beginRoomRename(id){
+  if(id!==roomId || roomNameButton.disabled) return;
+  if(!editingRoomName){
+    editingRoomName={id, name:roomTitle.textContent};
+    roomNameInput.value=editingRoomName.name;
+    roomRenameNote.textContent='';
+    roomTitleLabel.hidden=true;
+    roomRenameForm.hidden=false;
+    roomRenameForm.closest('.chat-head').classList.add('is-renaming');
+  }
+  roomNameInput.focus();
+  roomNameInput.select();
+}
+function finishRoomRename(focus=false){
+  editingRoomName=null;
+  roomTitleLabel.hidden=false;
+  roomRenameForm.hidden=true;
+  roomRenameForm.closest('.chat-head').classList.remove('is-renaming');
+  roomNameInput.readOnly=false;
+  saveRoomName.disabled=cancelRoomName.disabled=false;
+  if(focus) roomNameButton.focus();
+}
+roomNameButton.addEventListener('click',()=>beginRoomRename(roomId));
+cancelRoomName.addEventListener('click',()=>finishRoomRename(true));
+roomNameInput.addEventListener('input',()=>{ roomRenameNote.textContent=''; });
+roomRenameForm.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && !pendingRoomNames.has(roomId)){
+    event.preventDefault();
+    finishRoomRename(true);
+  }
+});
+roomRenameForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const edit=editingRoomName;
+  if(!edit || edit.id!==roomId || pendingRoomNames.has(edit.id)) return;
+  const name=roomNameInput.value.trim();
+  if(!name){
+    roomRenameNote.textContent='Введите название комнаты.';
+    roomNameInput.focus();
+    return;
+  }
+  if(name===edit.name){ finishRoomRename(true); return; }
+  pendingRoomNames.add(edit.id);
+  roomNameInput.readOnly=true;
+  saveRoomName.disabled=cancelRoomName.disabled=true;
+  roomRenameNote.textContent='Сохраняем название…';
+  let error='Не удалось связаться с сервером. Повторите сохранение.';
+  try {
+    const response=await fetch('/user/rooms/'+encodeURIComponent(edit.id),{...J,method:'PATCH',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+    if(!response.ok){
+      error=response.status===403 ? 'Изменить название может владелец комнаты.' :
+        response.status===404 ? 'Комната больше недоступна.' :
+        'Сервер не сохранил название ('+response.status+'). Повторите сохранение.';
+      return;
+    }
+    const result=await response.json();
+    if(result?.ok!==true){
+      error='Сервер не подтвердил сохранение. Повторите сохранение.';
+      return;
+    }
+    error='';
+    roomNameRevision++;
+    const room=rooms.find(item=>item.id===edit.id);
+    if(room) room.name=name;
+    renderRoomList();
+  } catch(e) {
+    // Keep the editor open with its current input for an explicit retry.
+  } finally {
+    pendingRoomNames.delete(edit.id);
+    if(roomId===edit.id){
+      showRoomName(error?roomTitle.textContent:name);
+      if(!error && roomDetail){
+        roomDetail.name=name;
+        updateRoomPeople(roomDetail);
+      }
+    }
+    if(editingRoomName===edit){
+      if(!error) finishRoomRename(true);
+      else {
+        roomNameInput.readOnly=false;
+        saveRoomName.disabled=cancelRoomName.disabled=false;
+        roomRenameNote.textContent=error;
+        roomNameInput.focus();
+      }
+    }
+  }
+});
+
 async function openRoomSettings(id){
   openSheet('<h3>Настройки комнаты</h3><div class="ss" style="padding:16px 4px">Загрузка…</div>');
-  let d; try{ const r=await fetch(`/user/rooms/${id}/detail`,J);
-    if(!r.ok){ openSheet('<h3>Настройки</h3><div class="ss" style="padding:12px 4px">Недоступно ('+r.status+')</div><button class="sheet-btn" id="stClose">Закрыть</button>'); document.getElementById('stClose').onclick=closeSheet; return; }
+  const settingsLoad=sheetCard.firstElementChild;
+  const stillOpen=()=>roomId===id && sheet.classList.contains('open') && sheetCard.firstElementChild===settingsLoad;
+  let d;
+  try{
+    const r=await fetch('/user/rooms/'+encodeURIComponent(id)+'/detail',J);
+    if(!stillOpen()) return;
+    if(!r.ok){
+      openSheet('<h3>Настройки</h3><div class="ss" style="padding:12px 4px">Недоступно ('+r.status+')</div><button class="sheet-btn" id="stClose">Закрыть</button>');
+      document.getElementById('stClose').onclick=closeSheet;
+      return;
+    }
     d=await r.json();
-  }catch(e){ closeSheet(); return; }
+  }catch(e){ if(stillOpen()) closeSheet(); return; }
+  if(!stillOpen()) return;
   const parts=(d.participants||[]);
   const av=(nm)=>`<div class="rav" style="width:36px;height:36px;font-size:13px;background:linear-gradient(135deg,${colorFor(nm)})">${H(initials(nm))}</div>`;
   const partHtml = parts.length ? parts.map(p=>{ const nm=p.display_name||p.agent_id;
@@ -2544,14 +2701,9 @@ async function openRoomSettings(id){
       {...J,method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:on})});
       if(!r.ok) throw 0; }catch(e){ t.classList.toggle('on',!on); }
   }));
-  document.getElementById('stRename').onclick=async ()=>{
-    const n=prompt('Новое название', d.name||''); if(n===null) return; const name=n.trim(); if(!name||name===d.name) return;
-    try{ const r=await fetch(`/user/rooms/${id}`,{...J,method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
-      if(!r.ok){ alert('Не удалось ('+r.status+')'); return; }
-      const rm=rooms.find(x=>x.id===id); if(rm) rm.name=name;
-      if(roomId===id) document.getElementById('chatName').textContent=name;
-      renderRoomList(); openRoomSettings(id);
-    }catch(e){}
+  document.getElementById('stRename').onclick=()=>{
+    closeSheet();
+    beginRoomRename(id);
   };
   document.getElementById('stDelete').onclick=async ()=>{
     if(!confirm('Удалить комнату «'+(d.name||'')+'» со всеми сообщениями?')) return;
