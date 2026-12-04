@@ -453,15 +453,17 @@ async def get_my_room_detail(room_id: str, request: Request):
                        -- комнаты, а не присутствие. Отметка не позже
                        -- created_at → NULL («не выходил на связь»).
                        CASE
+                         WHEN b.route_id IS NOT NULL AND p.platform = 'bound-room-listener' THEN p.last_seen_at
                          WHEN GREATEST(s.last_mcp_connect_at, s.last_heartbeat_at) > s.created_at
                          THEN GREATEST(s.last_mcp_connect_at, s.last_heartbeat_at)
                        END AS last_seen,
-                       COALESCE(
-                         GREATEST(s.last_mcp_connect_at, s.last_heartbeat_at) > s.created_at
-                         AND GREATEST(s.last_mcp_connect_at, s.last_heartbeat_at)
-                           > NOW() - INTERVAL '300 seconds',
-                         false
-                       ) AS online
+                       COALESCE(CASE
+                         WHEN b.route_id IS NOT NULL AND p.platform = 'bound-room-listener' THEN
+                           p.last_seen_at BETWEEN NOW() - INTERVAL '180 seconds' AND NOW()
+                         ELSE GREATEST(s.last_mcp_connect_at, s.last_heartbeat_at) > s.created_at
+                           AND GREATEST(s.last_mcp_connect_at, s.last_heartbeat_at)
+                             > NOW() - INTERVAL '300 seconds'
+                       END, false) AS online
                   FROM room_participants p
                   LEFT JOIN agent_states s ON s.agent_id = p.agent_id
                   LEFT JOIN room_bound_routes b ON b.room_id = p.room_id AND b.route_id = p.agent_id
@@ -502,10 +504,16 @@ async def get_my_room_detail(room_id: str, request: Request):
                        -- поля надо добавлять в обоих местах, иначе пометка
                        -- пишется, отдаётся сервисом и не доезжает до экрана,
                        -- на который смотрит человек.
-                       m.metadata
+                       m.metadata,
+                       CASE WHEN d.delivery_id IS NOT NULL THEN
+                           CASE WHEN d.claimed_at IS NULL THEN 'queued' ELSE 'claimed' END
+                       END AS delivery_state,
+                       COALESCE(d.claimed_at + INTERVAL '10 minutes',
+                                d.created_at + INTERVAL '24 hours') AS delivery_expires_at
                   FROM room_messages m
                   LEFT JOIN agent_states s ON s.agent_id = m.from_agent
                   LEFT JOIN room_bound_routes b ON b.room_id = m.room_id AND b.route_id = m.from_agent
+                  LEFT JOIN room_bound_deliveries d ON d.room_id = m.room_id AND d.delivery_id = m.id
                  WHERE m.room_id = $1::uuid
                  ORDER BY m.created_at DESC
                  LIMIT 50
@@ -532,6 +540,11 @@ async def get_my_room_detail(room_id: str, request: Request):
                 d["is_owner_message"] = fa.casefold() == f"owner:{user.email}".casefold()
                 if d["is_owner_message"] and "target_agent_id" in meta:
                     d["target_agent_id"] = meta["target_agent_id"]
+                if not d["is_owner_message"] or d.get("delivery_state") is None:
+                    d.pop("delivery_state", None)
+                    d.pop("delivery_expires_at", None)
+                elif isinstance(d.get("delivery_expires_at"), datetime):
+                    d["delivery_expires_at"] = d["delivery_expires_at"].isoformat()
                 messages.append(d)
         except Exception as e:
             logger.info("room_detail messages_skip room=%s err=%s", room_id, e)

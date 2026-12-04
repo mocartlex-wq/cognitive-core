@@ -57,3 +57,25 @@ def test_receipts_match_message_id_and_author_independently():
         "deadline": 600000, "expired": "Kimi · Ответ пока не получен",
         "late": "answer-one", "explicitRoom": None,
     }
+
+@pytest.mark.skipif(not shutil.which("node"), reason="нужен node")
+def test_first_incremental_message_removes_the_empty_placeholder():
+    code = "\n".join([
+        "const seen=new Set(), outgoingReceipts=new Map();let lastTs=null, roomKey=null, roomId='fixture';",
+        "const roomPeoplePanel={open:false};",
+        "const log={children:[], querySelectorAll:()=>[],scrollHeight:1};",
+        "const empty={remove:()=>{log.children=log.children.filter(child=>child!==empty);}};",
+        "Object.defineProperty(log,'innerHTML',{set:s=>{log.children=s?[empty]:[];}});",
+        "log.querySelector=selector=>selector===':scope > .empty'&&log.children.includes(empty)?empty:null;",
+        "const render=m=>seen.has(m.id)?false:(seen.add(m.id),log.children.push(m),true);",
+        "const updateTypingBar=()=>{},updateRoomPeople=()=>{},updateMessageReceipts=()=>{},свернутьОчередь=()=>{},markSeen=()=>{};",
+        _func("paint"),
+        "paint({messages:[]},true);paint({messages:[]},false);",
+        "const placeholder=log.children[0]===empty;",
+        "paint({messages:[{id:'first'}]},false);paint({messages:[{id:'first'}]},false);",
+        "paint({messages:[{id:'first'},{id:'second'}]},false);",
+        "console.log(JSON.stringify({placeholder,ids:log.children.map(child=>child.id)}));",
+    ])
+    outcome = subprocess.run(["node", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert outcome.returncode == 0, outcome.stderr
+    assert json.loads(outcome.stdout) == {"placeholder": True, "ids": ["first", "second"]}

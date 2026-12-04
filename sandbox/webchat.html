@@ -2073,6 +2073,7 @@ function paint(d, reset){
   const msgs=(d&&d.messages)||[];
   if(reset){ log.innerHTML=''; seen.clear(); lastTs=null; outgoingReceipts.clear(); }
   let added=false; msgs.forEach(m=>{ if(render(m)) added=true; });
+  if(added) log.querySelector(":scope > .empty")?.remove();
   updateMessageReceipts(msgs);
   if(roomPeoplePanel.open){
     roomPeoplePanel.querySelectorAll('details[data-tool-agent][open]').forEach(panel=>loadToolDetails(panel));
@@ -2102,6 +2103,12 @@ function rememberOutgoing(row,message){
 }
 function updateMessageReceipts(messages){
   for(const message of messages){
+    const own=outgoingReceipts.get(message.id);
+    if(own && message.is_owner_message===true && message.delivery_state){
+      own.stage=message.delivery_state;
+      const expires=Date.parse(message.delivery_expires_at);
+      if(Number.isFinite(expires)) own.deadline=expires;
+    }
     const sent=outgoingReceipts.get(message.parent_id);
     if(sent && !sent.replyId && message.from_agent===sent.agentId && message.origin!=='standin'){
       sent.replyId=message.id;
@@ -2115,7 +2122,8 @@ function updateMessageReceipts(messages){
     if(waiting) next=Math.min(next,sent.deadline);
     const state=sent.replyId ? 'answered' : waiting ? 'waiting' : 'unanswered';
     const name=roomMembers.find(p=>p.agent_id===sent.agentId)?.name || personName(sent.agentId);
-    const caption=name+' · '+({answered:'Ответ получен',waiting:'Ждём ответ',unanswered:'Ответ пока не получен'})[state];
+    const pendingLabel=({queued:'В очереди',claimed:'Принято на ПК'})[sent.stage] || 'Ждём ответ';
+    const caption=name+' · '+({answered:'Ответ получен',waiting:pendingLabel,unanswered:'Ответ пока не получен'})[state];
     if(sent.badge?.textContent===caption) continue;
     const badge=sent.row.ownerDocument.createElement(sent.replyId?'button':'span');
     badge.className='delivery-receipt';
@@ -2144,9 +2152,19 @@ async function refresh(reset){
       (r.status===403?'Это чужая комната — доступна только владельцу. Выбери свою в «Комнатах».'
                      :'Не удалось загрузить ('+r.status+')')+'</div>'; return; }
     const detail=await r.json();
-    if(gen===liveGen && current===roomId) paint(detail, reset);
+    if(gen===liveGen && current===roomId){
+      paint(detail, reset);
+      if(current!==supportRoomId) rememberRoomUrl(current);
+    }
   }catch(e){ if(gen===liveGen && current===roomId) updateRoomPeople(null,true); }
 }
+function rememberRoomUrl(id){
+  const url=new URL(location.href);
+  url.searchParams.set('room',id);
+  for(const name of ['id','key','room_key','api_key','token']) url.searchParams.delete(name);
+  if(url.href!==location.href) history.replaceState(history.state,'',url);
+}
+
 // Live-подписка: long-poll /rooms/{id}/wait (PG NOTIFY, sub-second). При ошибке — откат на 4с-poll.
 async function startLive(){
   const gen = ++liveGen;                    // отменяет прежний цикл при смене комнаты
