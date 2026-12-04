@@ -140,7 +140,7 @@ def test_owner_path_also_carries_origin():
     """
     user_api = (pathlib.Path(__file__).resolve().parent.parent / "app" / "api" / "user.py")
     src = user_api.read_text(encoding="utf-8")
-    block = src.split("mrows = await conn.fetch")[1][:2200]
+    block = src.split("mrows = await conn.fetch", 1)[1].split("messages.append(d)", 1)[0]
     assert "m.metadata" in block, "владельческий SELECT не забирает происхождение"
     assert '"origin"' in block, "происхождение не попадает в ответ владельческого пути"
 

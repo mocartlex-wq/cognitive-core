@@ -129,8 +129,8 @@ class TestPresenceSQL:
     def test_online_never_null(self):
         # Без COALESCE агент без отметок дал бы online=None, и UI показал бы
         # «неизвестно» как «онлайн».
-        i = SRC.index("AS online")
-        assert "COALESCE(" in SRC[i - 320:i]
+        online = SRC.split("AS last_seen", 1)[1].split("AS online", 1)[0]
+        assert "COALESCE(" in online
 
     def test_no_new_tables_used(self):
         i = SRC.index("AS online")

@@ -107,6 +107,14 @@ async def test_bound_route_is_private_and_idempotent(bound_room):
     empty = await client.post(f"{route}/crm/claim",headers=headers("crm"))
     assert empty.is_success and empty.json()["delivery"] is None
     assert empty.json()["active_until"]
+    detail = (await client.get(post+"/detail")).json()
+    members = {member["agent_id"]:member for member in detail["participants"]}
+    assert members["crm"]["online"] is True and members["crm"]["last_seen"]
+    assert members["kimi"]["online"] is False and members["kimi"]["last_seen"] is None
+    await pool.execute("UPDATE room_participants SET last_seen_at=now()-interval '181 seconds' "
+                       "WHERE room_id=$1 AND agent_id='crm'", room)
+    detail = (await client.get(post+"/detail")).json()
+    assert next(member for member in detail["participants"] if member["agent_id"]=="crm")["online"] is False
     for path, credential in [
         ("crm",headers("setup")), ("crm",headers("crm",guest)), ("unknown",headers("crm"))
     ]:
@@ -121,6 +129,9 @@ async def test_bound_route_is_private_and_idempotent(bound_room):
     assert original.json()["target_agent_id"] == "crm"
     parent = original.json()["message_id"]
     assert parent == payload["client_message_id"]
+    detail = (await client.get(post+"/detail")).json()
+    assert detail["messages"][0]["delivery_state"] == "queued"
+    assert detail["messages"][0]["delivery_expires_at"]
     assert (await client.post(post+"/post",json={**payload,"text":"Другая реплика"})).status_code == 409
     assert (await client.post(post+"/post",json={"text":"Старый адресат","target_agent_id":"codex-desktop"})).status_code == 404
     assert (await client.post(f"{route}/kimi/claim",headers=headers("kimi"))).json()["delivery"] is None
@@ -129,6 +140,9 @@ async def test_bound_route_is_private_and_idempotent(bound_room):
     one,two = await asyncio.gather(*(client.post(f"{route}/crm/claim",headers=headers("crm")) for _ in range(2)))
     assert one.json()["delivery"] == two.json()["delivery"]
     assert one.json()["delivery"]["parent_id"] == parent
+    detail = (await client.get(post+"/detail")).json()
+    assert detail["messages"][0]["delivery_state"] == "claimed"
+    assert detail["messages"][0]["delivery_expires_at"] == one.json()["delivery"]["expires_at"]
     assert (await client.post(f"{route}/kimi/reply",json=result,headers=headers("kimi"))).status_code == 404
     assert (await client.post(f"{route}/crm/reply",json={**result,"from_agent":"kimi"},headers=headers("crm"))).status_code == 422
 
