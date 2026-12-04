@@ -84,7 +84,7 @@ def test_печать_не_затирается_статусом():
 
 def test_подсказка_недавней_реплики_обновляется():
     тело = _функция("renderRecipients")
-    assert "roomActivityLabel(p)" in тело.split("const key=")[1].split("\n")[0]
+    assert "roomActivityLabel(p)" in тело.split("const key=")[1].split("if(key===")[0]
     assert "humanSince(p.recent)" in _функция("roomActivityLabel")
 
 

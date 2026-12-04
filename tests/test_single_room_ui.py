@@ -31,9 +31,11 @@ def test_webchat_has_typing_status_from_detail():
     assert "печатает…" in WEBCHAT
 
 
-def test_webchat_has_recipient_chips_and_mention_insert():
+def test_webchat_has_one_recipient_row_and_keeps_mention_insert():
     assert 'id="rcpBar"' in WEBCHAT
-    assert "renderRecipients(active)" in WEBCHAT
+    assert 'id="roomRecipient"' not in WEBCHAT
+    assert "renderRecipients(destination)" in WEBCHAT
+    assert "chooseRecipient(choice.dataset.recipient)" in WEBCHAT
     assert "function insertMention" in WEBCHAT
 
 
