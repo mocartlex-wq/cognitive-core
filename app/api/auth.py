@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -78,6 +79,7 @@ def _normalize_email(email: str) -> str:
 class EmailRequestBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: EmailStr = Field(..., description="Адрес почты для входа")
+    return_to: Literal["/weekly"] | None = None
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -123,6 +125,7 @@ async def request_email_code(body: EmailRequestBody, request: Request):
         ttl_minutes=settings.magic_link_ttl_minutes or 15,
         ip_address=ip,
         user_agent=ua,
+        return_to=body.return_to,
     )
 
     if not result.success:

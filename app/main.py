@@ -22,6 +22,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app.api.weekly_report import can_open_weekly
+from app.api.weekly_report import router as weekly_router
 from app.config import settings
 from app.db.postgres import close_db, init_db
 from app.db.redis import close_redis, init_redis
@@ -298,7 +300,7 @@ def render_top_nav(active: str = "") -> str:
     return "".join(parts)
 
 
-def _html(path: str):
+def _html(path: str, *, show_weekly: bool = False):
     full = os.path.join(SANDBOX_DIR, path)
     try:
         with open(full, encoding="utf-8") as fh:
@@ -309,6 +311,12 @@ def _html(path: str):
         content = content.replace("<!-- WORKSPACE_HEADER -->", _WORKSPACE_HEADER)
     if "<!-- TOPNAV -->" in content:
         content = content.replace("<!-- TOPNAV -->", render_top_nav(_PAGE_ACTIVE.get(path, "")))
+    if path == "home.html" and show_weekly:
+        content = content.replace(
+            "<!-- OWNER_WEEKLY -->",
+            '<a href="/weekly"><svg class="icon" aria-hidden="true">'
+            '<use href="/static/icons.svg#layers"/></svg>Недельный обзор</a>',
+        )
     if path == "login.html" and private_access.enabled():
         content = content.replace("Письмо отправлено на ваш адрес. Введите 6 цифр из него.",
                                   "Если владелец добавил ваш адрес, введите 6 цифр из письма.")
@@ -376,9 +384,14 @@ async def favicon():
 
 
 @app.get("/")
-async def home_page():
+async def home_page(request: Request):
     """Главная: объяснение идеи проекта + быстрый старт."""
-    return _html("home.html")
+    response = _html("home.html", show_weekly=await can_open_weekly(request))
+    response.headers["Vary"] = "Cookie"
+    return response
+
+
+app.include_router(weekly_router)
 
 
 @app.get("/sandbox")
