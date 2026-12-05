@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, StrictBool, field_validator, model_validator
 
 ALERT_AGENT = "codex-desktop"
 ALERT_AUTHOR = "Cognitive Core"
@@ -26,6 +26,19 @@ class HandoffAlert(BaseModel):
     kind: Literal["LOST_REPORT", "DUPLICATE", "UNCLOSED", "RELAY"]
     turn_id: UUID | None
     training: StrictBool
+
+    @field_validator("event_id", "turn_id")
+    @classmethod
+    def reject_zero_uuid(cls, value: UUID | None) -> UUID | None:
+        if value is not None and value.int == 0:
+            raise ValueError("UUID must be nonzero")
+        return value
+
+    @model_validator(mode="after")
+    def require_turn_for_turn_alerts(self):
+        if self.turn_id is None and self.kind != "RELAY":
+            raise ValueError("turn_id is required for this alert kind")
+        return self
 
 
 class HandoffReceipt(BaseModel):
@@ -68,7 +81,7 @@ async def store_alert(conn, owner_id: UUID, alert: HandoffAlert) -> HandoffRecei
     receipt_id = audit_id
     if not alert.training:
         previous = None
-        if alert.kind == "LOST_REPORT" and alert.turn_id is not None:
+        if alert.kind == "LOST_REPORT":
             previous = await conn.fetchval(
                 """
                 SELECT details->>'receipt_id' FROM l5_audit_log

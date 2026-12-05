@@ -4,7 +4,7 @@ import asyncio
 import os
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import asyncpg
 import httpx
@@ -106,6 +106,20 @@ async def test_strict_payload_rejects_spoofing_and_coercion(alerts):
     assert await counts(alerts.pool) == (0, 0)
 
 
+async def test_turn_alerts_require_nonzero_ids_in_both_modes(alerts):
+    zero = str(UUID(int=0))
+    for training in (True, False):
+        for kind in ("LOST_REPORT", "DUPLICATE", "UNCLOSED", "RELAY"):
+            invalid = [{"event_id": zero}, {"turn_id": zero}]
+            if kind != "RELAY":
+                invalid.append({"turn_id": None})
+            for changes in invalid:
+                body = event(kind=kind, training=training, **changes)
+                response = await alerts.client.post(PATH, json=body, headers=alerts.headers)
+                assert response.status_code == 422, response.text
+    assert await counts(alerts.pool) == (0, 0)
+
+
 async def test_training_is_only_audit_and_cannot_be_promoted_on_retry(alerts):
     training = event(training=True)
     original = await alerts.client.post(PATH, json=training, headers=alerts.headers)
@@ -121,9 +135,16 @@ async def test_training_is_only_audit_and_cannot_be_promoted_on_retry(alerts):
     assert changed.status_code == 409
     inbox = await alerts.client.get("/agents/inbox", headers=alerts.headers)
     assert inbox.json()["count"] == 0
-    live = await alerts.client.post(PATH, json=event(turn_id=training["turn_id"]), headers=alerts.headers)
+    live_event = event(turn_id=training["turn_id"])
+    live = await alerts.client.post(PATH, json=live_event, headers=alerts.headers)
     assert live.status_code == 200
+    assert live.json()["training"] is False
+    assert live.json()["id"] != original.json()["id"]
     assert await counts(alerts.pool) == (1, 2)
+    repeated_turn = await alerts.client.post(PATH, json=event(turn_id=live_event["turn_id"]), headers=alerts.headers)
+    assert repeated_turn.status_code == 200
+    assert repeated_turn.json() == live.json()
+    assert await counts(alerts.pool) == (1, 3)
 
 
 async def test_concurrent_retries_and_same_lost_turn_have_one_inbox_message(alerts):
@@ -156,7 +177,7 @@ async def test_concurrent_retries_and_same_lost_turn_have_one_inbox_message(aler
 
 
 async def test_optional_turn_and_other_kinds_are_deduplicated_by_event_only(alerts):
-    bodies = [event(turn_id=None), event(turn_id=None)]
+    bodies = [event(kind="RELAY", turn_id=None), event(kind="RELAY", turn_id=None)]
     turn = str(uuid4())
     bodies += [event(kind=kind, turn_id=turn) for kind in ("RELAY", "DUPLICATE", "UNCLOSED")]
     results = [await alerts.client.post(PATH, json=body, headers=alerts.headers) for body in bodies]
