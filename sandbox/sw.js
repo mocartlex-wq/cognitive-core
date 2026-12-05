@@ -9,7 +9,7 @@
  * версия переживёт исправление на сервере, и починить её со стороны сервера
  * будет нечем. Поэтому кэш здесь — только запасной выход при отсутствии сети.
  */
-const VERSION = 'cc-v2';
+const VERSION = 'cc-v3';
 const SHELL = 'cc-shell-' + VERSION;
 const OFFLINE_URL = '/static/offline.html';
 const PRECACHE = [
@@ -41,7 +41,7 @@ self.addEventListener('activate', (e) => {
 // API — это показанная вчерашняя переписка без единого признака, что она
 // вчерашняя.
 function isData(url) {
-  return /^\/(user|rooms|api|auth|operative|memory)\//.test(url.pathname);
+  return /^\/weekly\/?$/.test(url.pathname) || /^\/(user|rooms|api|auth|operative|memory)\//.test(url.pathname);
 }
 
 self.addEventListener('fetch', (e) => {

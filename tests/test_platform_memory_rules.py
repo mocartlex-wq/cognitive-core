@@ -97,12 +97,13 @@ class TestAlembicChainStaysLinear:
         dupes = {d for d in downs if downs.count(d) > 1}
         assert not dupes, f"цепочка раздвоилась на: {dupes}"
 
-    def test_private_media_receipts_extend_the_migration_chain(self):
+    def test_weekly_report_extends_the_migration_chain(self):
         revs = self._revisions()
         all_revs = {r for _, r, _ in revs}
         downs = {d for _, _, d in revs}
         heads = all_revs - downs
-        assert heads == {"0034"}, f"ожидали единственную голову 0034, получили {heads}"
+        assert heads == {"0035"}, f"ожидали единственную голову 0035, получили {heads}"
+        assert any(rev == "0035" and down == "0034" for _, rev, down in revs)
         assert any(rev == "0034" and down == "0033" for _, rev, down in revs)
         assert any(rev == "0033" and down == "0032" for _, rev, down in revs)
         assert any(rev == "0032" and down == "0031" for _, rev, down in revs)

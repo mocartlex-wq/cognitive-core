@@ -286,6 +286,7 @@ async def send_otp_code(
     ttl_minutes: int | None = None,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    return_to: str | None = None,
 ) -> SendResult:
     """Отправить письмо с 6-значным OTP-кодом для входа (основной flow с 2026-05-20)."""
     from app.services import email_templates
@@ -297,6 +298,7 @@ async def send_otp_code(
         ttl_minutes=ttl,
         ip_address=ip_address,
         user_agent=user_agent,
+        return_to=return_to,
     )
     return await send_email(
         to=email,

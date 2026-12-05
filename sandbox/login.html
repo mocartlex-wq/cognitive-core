@@ -287,6 +287,7 @@
   const vrfMsg = document.getElementById('vrfMsg');
   const emailEcho = document.getElementById('emailEcho');
   const codeInputs = Array.from(document.querySelectorAll('.code-input'));
+  const returnToWeekly = new URLSearchParams(location.search).get('return') === '/weekly';
 
   function setMsg(el, text, kind) { el.textContent = text; el.className = 'msg ' + (kind || ''); }
   function goStep(n) {
@@ -326,7 +327,8 @@
     try {
       const r = await fetch('/auth/email/request', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }), credentials: 'same-origin',
+        body: JSON.stringify(returnToWeekly ? { email, return_to: '/weekly' } : { email }),
+        credentials: 'same-origin',
       });
       if (r.ok) {
         emailEcho.textContent = email;
@@ -358,8 +360,8 @@
       });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.ok) {
-        setMsg(vrfMsg, 'Готово, переходим в профиль…', 'ok');
-        setTimeout(() => { location.href = '/ui/profile'; }, 400);
+        setMsg(vrfMsg, returnToWeekly ? 'Готово, открываем недельный обзор…' : 'Готово, переходим в профиль…', 'ok');
+        setTimeout(() => { location.href = returnToWeekly ? '/weekly' : '/ui/profile'; }, 400);
       } else {
         setMsg(vrfMsg, j.detail || 'Неверный или истёкший код.', 'err');
         clearCode(); vrfBtn.disabled = false; vrfBtn.textContent = 'Войти';

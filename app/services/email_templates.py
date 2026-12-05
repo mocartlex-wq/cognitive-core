@@ -181,6 +181,7 @@ def otp_code(
     ttl_minutes: int = 15,
     ip_address: str | None = None,
     user_agent: str | None = None,
+    return_to: str | None = None,
 ) -> tuple[str, str, str]:
     """Письмо с одноразовым 6-значным кодом для входа (дизайн «Liquid Glass»).
 
@@ -202,6 +203,8 @@ def otp_code(
     ttl_human = f"{ttl_minutes} минут" if ttl_minutes != 1 else "1 минуту"
 
     login_url = f"{login_base}/ui/login?e={quote(email)}&code={quote(code)}"
+    if return_to == "/weekly":
+        login_url += "&return=%2Fweekly"
     safe_login_url = escape(login_url, quote=True)
     login_host = login_base.split("//", 1)[-1].rstrip("/") + "/ui/login"
 

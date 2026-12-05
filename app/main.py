@@ -22,6 +22,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app.api.weekly_report import can_open_weekly
+from app.api.weekly_report import router as weekly_router
 from app.config import settings
 from app.db.postgres import close_db, init_db
 from app.db.redis import close_redis, init_redis
@@ -287,18 +289,20 @@ _WORKSPACE_HEADER = """
 </header>"""
 
 
-def render_top_nav(active: str = "") -> str:
+def render_top_nav(active: str = "", *, show_weekly: bool = False) -> str:
     parts = ['<nav class="top-nav">']
     for href, label, key in _TOPNAV_ITEMS:
         if key == "pricing" and private_access.enabled():
             label = "Доступ"
         cls = ' class="active" aria-current="page"' if key == active else ""
         parts.append(f'<a href="{href}"{cls}>{label}</a>')
+        if key == "home" and show_weekly:
+            parts.append('<a href="/weekly">Недельный обзор</a>')
     parts.append("</nav>")
     return "".join(parts)
 
 
-def _html(path: str):
+def _html(path: str, *, show_weekly: bool = False):
     full = os.path.join(SANDBOX_DIR, path)
     try:
         with open(full, encoding="utf-8") as fh:
@@ -308,7 +312,21 @@ def _html(path: str):
     if "<!-- WORKSPACE_HEADER -->" in content:
         content = content.replace("<!-- WORKSPACE_HEADER -->", _WORKSPACE_HEADER)
     if "<!-- TOPNAV -->" in content:
-        content = content.replace("<!-- TOPNAV -->", render_top_nav(_PAGE_ACTIVE.get(path, "")))
+        nav = render_top_nav(_PAGE_ACTIVE.get(path, ""), show_weekly=show_weekly)
+        content = content.replace("<!-- TOPNAV -->", nav)
+    if path == "home.html" and show_weekly:
+        content = content.replace(
+            "<!-- OWNER_WEEKLY -->",
+            '<a href="/weekly"><svg class="icon" aria-hidden="true">'
+            '<use href="/static/icons.svg#layers"/></svg>Недельный обзор</a>',
+        )
+    if path == "profile.html" and show_weekly:
+        content = content.replace("<!-- OWNER_WEEKLY_RAIL -->", '<a href="/weekly">Недельный обзор</a>')
+        content = content.replace(
+            "<!-- OWNER_WEEKLY_CARD -->",
+            '<a href="/weekly"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#layers"/></svg>'
+            '<strong>Недельный обзор</strong><span>Открыть последний выпуск</span></a>',
+        )
     if path == "login.html" and private_access.enabled():
         content = content.replace("Письмо отправлено на ваш адрес. Введите 6 цифр из него.",
                                   "Если владелец добавил ваш адрес, введите 6 цифр из письма.")
@@ -316,6 +334,12 @@ def _html(path: str):
                                   '<div class="login-card"><p>Вход по приглашению владельца.</p>')
     content = _inject_assistant_widget(content)
     return HTMLResponse(content, headers=_NO_CACHE_HTML)
+
+
+async def _owner_landing(path: str, request: Request):
+    response = _html(path, show_weekly=await can_open_weekly(request))
+    response.headers["Vary"] = "Cookie"
+    return response
 
 
 # Плавающий ассистент — компактное окно поверх любой страницы (как у Claude),
@@ -376,9 +400,12 @@ async def favicon():
 
 
 @app.get("/")
-async def home_page():
+async def home_page(request: Request):
     """Главная: объяснение идеи проекта + быстрый старт."""
-    return _html("home.html")
+    return await _owner_landing("home.html", request)
+
+
+app.include_router(weekly_router)
 
 
 @app.get("/sandbox")
@@ -565,9 +592,9 @@ async def room_page_legacy():
 
 
 @app.get("/ui/profile")
-async def profile_page():
+async def profile_page(request: Request):
     """Профиль — мои комнаты, помощники, устройства."""
-    return _html("profile.html")
+    return await _owner_landing("profile.html", request)
 
 
 @app.get("/ui/memory")
