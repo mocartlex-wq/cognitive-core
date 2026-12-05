@@ -24,13 +24,22 @@ TTL, scratchpad, pub/sub, locks) lands in v0.5.5. Polling /inbox every
 import json
 import secrets
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.db.postgres import get_pool
-from app.security.auth import verify_api_key
+from app.security.auth import lookup_db_agent_key, verify_api_key
 from app.security.owner import resolve_owner_user_id
+from app.services.handoff_alerts import (
+    ALERT_AGENT,
+    ALERT_AUTHOR,
+    HandoffAlert,
+    HandoffReceipt,
+    has_reserved_sender,
+    store_alert,
+)
 
 router = APIRouter(prefix="/agents", tags=["multi-agent"])
 
@@ -209,13 +218,15 @@ async def online(
 @router.post("/message")
 async def send_message(req: MessageRequest, agent_id: str = Depends(verify_api_key)):
     """Send direct message to another agent. Stored as L1 event for durability."""
-    pool = await get_pool()
     payload = {
         "from": agent_id,
         "to": req.to,
         "text": req.text,
         "context": req.context,
     }
+    if has_reserved_sender(payload):
+        raise HTTPException(403, "Reserved handoff alert sender")
+    pool = await get_pool()
     async with pool.acquire() as conn:
         # Verify recipient exists (not strict — allow message-to-future-agent)
         recipient_exists = await conn.fetchval(
@@ -239,8 +250,35 @@ async def send_message(req: MessageRequest, agent_id: str = Depends(verify_api_k
     }
 
 
+async def _handoff_owner(conn, identity) -> UUID | None:
+    if identity is None or identity["agent_id"] != ALERT_AGENT or identity["owner_user_id"] is None:
+        return None
+    owner_id = await conn.fetchval(
+        "SELECT owner_user_id FROM agent_states WHERE agent_id = $1", ALERT_AGENT,
+    )
+    return owner_id if owner_id == identity["owner_user_id"] else None
+
+
+@router.post("/handoff-alert", response_model=HandoffReceipt)
+async def handoff_alert(body: HandoffAlert, request: Request):
+    key = request.headers.get("X-API-Key")
+    if not key:
+        raise HTTPException(401, "X-API-Key header required")
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        identity = await lookup_db_agent_key(conn, key, include_owner=True)
+        if identity is None:
+            raise HTTPException(401, "Invalid API key")
+        owner_id = await _handoff_owner(conn, identity)
+        if owner_id is None:
+            raise HTTPException(403, "Owner-bound codex-desktop key required")
+        async with conn.transaction():
+            return await store_alert(conn, owner_id, body)
+
+
 @router.get("/inbox")
 async def inbox(
+    request: Request,
     since_minutes: int = Query(60, ge=1, le=10080),
     limit: int = Query(50, ge=1, le=500),
     agent_id: str = Depends(verify_api_key),
@@ -249,6 +287,10 @@ async def inbox(
     pool = await get_pool()
     since = datetime.now(timezone.utc) - timedelta(minutes=since_minutes)
     async with pool.acquire() as conn:
+        alert_owner = None
+        if agent_id == ALERT_AGENT:
+            identity = await lookup_db_agent_key(conn, request.headers["X-API-Key"], include_owner=True)
+            alert_owner = await _handoff_owner(conn, identity)
         rows = await conn.fetch(
             """
             SELECT id, source_agent AS from_agent, raw_payload, timestamp
@@ -256,10 +298,11 @@ async def inbox(
             WHERE domain = 'agent_inbox'
               AND timestamp >= $1
               AND raw_payload->>'to' = $2
+              AND (source_agent <> $4 OR owner_user_id = $5::uuid)
             ORDER BY timestamp DESC
             LIMIT $3
             """,
-            since, agent_id, limit,
+            since, agent_id, limit, ALERT_AUTHOR, alert_owner,
         )
     messages = []
     for r in rows:
