@@ -62,6 +62,12 @@
   .chat-head .back{flex:0 0 auto;width:34px;height:34px;display:flex;align-items:center;
     justify-content:center;font-size:28px;line-height:1;background:none;border:none;
     color:var(--sent);cursor:pointer;padding:0}
+  .chat-head .back[hidden],.chat-head .back-label,.app.room-unselected .composer{display:none}
+  .room-site-nav{flex:0 0 auto;display:flex;gap:14px;padding:4px 12px;
+    background:var(--panel);border-top:1px solid var(--hair)}
+  .room-site-nav a{display:flex;align-items:center;min-height:36px;color:var(--sent);
+    text-decoration:underline;text-underline-offset:3px;font-size:14px}
+  .sheet-nav-link{text-decoration:none;text-align:center;box-sizing:border-box}
   .chat-head .peer{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
   .chat-head .ava{width:32px;height:32px;border-radius:50%;flex:0 0 auto;display:flex;
     align-items:center;justify-content:center;font-size:15px;font-weight:700;color:#fff;
@@ -579,7 +585,8 @@
       -webkit-backdrop-filter:saturate(180%) blur(22px);box-shadow:0 24px 60px rgba(0,0,0,.45)}
     #vProfile:not(.active){display:none!important}
     .tabbar{display:none}
-    .chat-head .back{display:none}          /* назад некуда — список всегда виден */
+    .chat-head .back{width:auto;gap:6px;padding:0 6px}
+    .chat-head .back-label{display:inline;font-size:13px;font-weight:600;white-space:nowrap}
     /* Отчёты агентов длинные: на широкой панели пузырь может позволить себе
        больше, иначе текст ползёт узкой лентой посреди пустоты. */
     .bubble{max-width:min(800px,82%)}
@@ -711,7 +718,9 @@
   <!-- ЧАТ -->
   <section class="view chat-head-view active" id="vChat">
     <header class="vhead chat-head">
-      <button class="back" id="toRooms" title="К комнатам">‹</button>
+      <button class="back" id="toRooms" type="button" aria-label="К списку комнат" title="К списку комнат" hidden>
+        <span aria-hidden="true">‹</span><span class="back-label" aria-hidden="true">К комнатам</span>
+      </button>
       <button class="float-command layout-action" id="showRooms" type="button" aria-controls="vRooms"
         title="Показать комнаты" aria-label="Показать комнаты">Комнаты</button>
       <div class="peer">
@@ -784,6 +793,9 @@
       <button class="float-command" id="archivedRooms" type="button" aria-label="Архив комнат">Архив</button>
       <button class="hbtn" id="newRoom" title="Новая комната" type="button">＋</button></header>
     <div class="rlist" id="rlist"><div class="empty">Загрузка…</div></div>
+    <nav class="room-site-nav" aria-label="Cognitive Core">
+      <a href="/">На главную</a><a href="/ui/pricing">Доступ</a>
+    </nav>
   </section>
   <div class="room-separator" id="roomsSeparator" tabindex="0" role="separator" aria-orientation="vertical"
     aria-label="Ширина списка комнат" aria-controls="vRooms" title="Ширина списка комнат"></div>
@@ -1154,7 +1166,7 @@ function go(id){
   }
 }
 document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>go(t.getAttribute('data-v'))));
-document.getElementById('toRooms').addEventListener('click',()=>go('vRooms'));
+document.getElementById('toRooms').addEventListener('click',()=>leaveRoomView());
 
 /* ─── Комнаты ─── */
 async function loadRooms({open=true}={}){
@@ -1229,15 +1241,28 @@ function renderRoomList(){
 // взяться неоткуда.
 async function autoOpen(){
   // /chat?room=<id> (и ?id= — старые ссылки /ui/room?id=…) открывает указанную
-  // комнату; иначе — первую из списка.
-  const want=(new URLSearchParams(location.search).get('room')||new URLSearchParams(location.search).get('id')||'').trim();
+  // комнату; без точной ссылки возвращаемся к последней доступной в этой вкладке.
+  const params=new URLSearchParams(location.search);
+  if(params.get('view')==='rooms'){ leaveRoomView(false); return; }
+  let previous='';
+  try{ previous=sessionStorage.getItem('cc_last_room')||''; }catch(e){}
+  const want=(params.get('room')||params.get('id')||previous).trim();
   const first = (want && rooms.find(x=>x.id===want)) || realRooms()[0];
   if(!first){
-    roomId=null;
+    leaveRoomView(false);
     log.innerHTML='<div class="empty">Нет доступных комнат для чтения. Открой свою в «Комнатах».</div>';
     return;
   }
   await openRoom(first.id,first.name);
+}
+function leaveRoomView(focus=true){
+  setRoom(null,'Чат');
+  seen.clear();
+  rememberRoomUrl(null);
+  go('vRooms');
+  log.innerHTML='<div class="empty">Выберите комнату из списка.</div>';
+  if(chatLayout.roomsHidden) setRoomsHidden(false);
+  if(focus) (document.querySelector('#rlist .rrow')||document.getElementById('newRoom')).focus();
 }
 function setRoom(id,name){
   if(id!==roomId){
@@ -1252,16 +1277,18 @@ function setRoom(id,name){
   updateTypingBar([]);
   roomKey=null;
   roomId=id;
+  app.classList.toggle('room-unselected',!id);
+  document.getElementById('toRooms').hidden=!id;
   updateComposer();
   showRoomName(name||'Чат');
-  openFloatButton.disabled=false;
+  openFloatButton.disabled=!id;
   chatStatus.textContent='';
   closeRoomPeople();
   roomRoleNote.textContent='';
   updateRoomPeople(null);
   roomPeopleInactive.open=false;
   renderRoomList();
-  const ri=document.getElementById('roomInfo'); if(ri) ri.style.display='';
+  const ri=document.getElementById('roomInfo'); if(ri) ri.style.display=id?'':'none';
 }
 async function openRoom(id,name){
   if(id===roomId){ go('vChat'); return; }
@@ -2160,8 +2187,15 @@ async function refresh(reset){
 }
 function rememberRoomUrl(id){
   const url=new URL(location.href);
-  url.searchParams.set('room',id);
   for(const name of ['id','key','room_key','api_key','token']) url.searchParams.delete(name);
+  if(id){
+    url.searchParams.set('room',id);
+    if(url.searchParams.get('view')==='rooms') url.searchParams.delete('view');
+    try{ sessionStorage.setItem('cc_last_room',id); }catch(e){}
+  }else{
+    url.searchParams.delete('room');
+    url.searchParams.set('view','rooms');
+  }
   if(url.href!==location.href) history.replaceState(history.state,'',url);
 }
 
@@ -2777,6 +2811,8 @@ async function openRoomSettings(id){
     : '<div class="ss" style="padding:8px 4px">Пока нет агентов-участников</div>';
   openSheet(
     '<h3>'+H(d.name||'Комната')+'</h3>'+
+    '<a class="sheet-btn sheet-nav-link" href="/">На главную</a>'+
+    '<a class="sheet-btn sheet-nav-link" href="/ui/pricing?room='+encodeURIComponent(id)+'">Доступ</a>'+
     '<button class="sheet-btn" id="stRename">✏️ Переименовать</button>'+
     '<button class="sheet-btn" id="stArchive">В личный архив</button><p id="stArchiveStatus" role="status"></p>'+
     '<div style="margin:16px 0 4px;font-size:13px;color:var(--mut)">Участники</div>'+partHtml+
