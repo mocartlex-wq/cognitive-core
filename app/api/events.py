@@ -12,6 +12,7 @@ from app.security.audit import log_audit
 from app.security.auth import check_rate_limit, verify_api_key
 from app.security.owner import resolve_owner_user_id
 from app.security.sanitizer import sanitize_payload
+from app.services.handoff_alerts import has_reserved_sender
 from app.services.ingestor import save_idempotent_event, save_raw_event
 from app.services.memory_records import read_record
 from app.services.quota_enforcer import enforce_event_quota
@@ -47,6 +48,8 @@ async def ingest_event(payload: RawEventInput, request: Request):
         sanitized = sanitize_payload(validate_checkpoint(payload.payload))
     except (ValueError, ValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if payload.domain == "agent_inbox" and has_reserved_sender(sanitized.payload):
+        raise HTTPException(403, "Reserved handoff alert sender")
 
     # Шаг 5: Сохранение в L1 — с owner_user_id для tenant-isolation
     now = datetime.now(timezone.utc)
