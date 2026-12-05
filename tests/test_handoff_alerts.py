@@ -147,9 +147,10 @@ async def test_training_is_only_audit_and_cannot_be_promoted_on_retry(alerts):
     assert await counts(alerts.pool) == (1, 3)
 
 
-async def test_concurrent_retries_and_same_lost_turn_have_one_inbox_message(alerts):
+@pytest.mark.parametrize("second_kind", ("LOST_REPORT", "RELAY"))
+async def test_concurrent_retries_and_same_turn_have_one_inbox_message(alerts, second_kind):
     first = event()
-    same_turn = event(turn_id=first["turn_id"])
+    same_turn = event(kind=second_kind, turn_id=first["turn_id"])
     responses = await asyncio.gather(*(
         alerts.client.post(PATH, json=body, headers=alerts.headers) for body in [first, same_turn] * 5
     ))
@@ -164,16 +165,40 @@ async def test_concurrent_retries_and_same_lost_turn_have_one_inbox_message(aler
     assert message["id"] in ids
     source = message["context"]["event_id"]
     assert source in {first["event_id"], same_turn["event_id"]}
-    assert message["text"] == f"Не получен отчёт о передаче задачи. Событие {source}."
+    expected_text = {
+        "RELAY": "Доставка отчёта не подтверждена. Нужна сверка.",
+        "LOST_REPORT": "Не получен отчёт о передаче задачи.",
+    }
+    assert message["text"] == f"{expected_text[message['context']['kind']]} Событие {source}."
     assert "turn_id" not in message["context"]
     for kind in ("other", "outsider", "orphan", "legacy"):
         other_inbox = await alerts.client.get("/agents/inbox", headers={"X-API-Key": alerts.keys[kind]})
         assert other_inbox.json()["messages"] == []
-    collision = await alerts.client.post(PATH, json={**same_turn, "kind": "RELAY"}, headers=alerts.headers)
+    collision = await alerts.client.post(PATH, json={**same_turn, "kind": "DUPLICATE"}, headers=alerts.headers)
     assert collision.status_code == 409
     promotion = await alerts.client.post(PATH, json={**first, "training": True}, headers=alerts.headers)
     assert promotion.status_code == 409
     assert await counts(alerts.pool) == (1, 2)
+
+
+@pytest.mark.parametrize("first_kind,second_kind", (("RELAY", "LOST_REPORT"), ("LOST_REPORT", "RELAY")))
+async def test_relay_and_lost_report_share_a_receipt_in_either_order(alerts, first_kind, second_kind):
+    turn = str(uuid4())
+    training = event(kind=first_kind, turn_id=turn, training=True)
+    first = event(kind=first_kind, turn_id=turn)
+    second = event(kind=second_kind, turn_id=turn)
+    replies = [await alerts.client.post(PATH, json=body, headers=alerts.headers) for body in (training, first, second)]
+    assert {reply.status_code for reply in replies} == {200}
+    lesson, initial, repeated = (reply.json() for reply in replies)
+    assert lesson["id"] != initial["id"]
+    assert repeated == initial
+    assert await counts(alerts.pool) == (1, 3)
+    rows = await alerts.pool.fetch(
+        "SELECT target_id::text AS event_id, details->>'receipt_id' AS receipt_id FROM l5_audit_log"
+    )
+    assert {row["event_id"]: row["receipt_id"] for row in rows} == {
+        training["event_id"]: lesson["id"], first["event_id"]: initial["id"], second["event_id"]: initial["id"],
+    }
 
 
 async def test_optional_turn_and_other_kinds_are_deduplicated_by_event_only(alerts):

@@ -15,7 +15,7 @@ _TEXT = {
     "LOST_REPORT": "Не получен отчёт о передаче задачи.",
     "DUPLICATE": "Обнаружена повторная передача задачи.",
     "UNCLOSED": "Передача задачи осталась незакрытой.",
-    "RELAY": "Нужна проверка доставки при передаче задачи.",
+    "RELAY": "Доставка отчёта не подтверждена. Нужна сверка.",
 }
 
 
@@ -81,13 +81,13 @@ async def store_alert(conn, owner_id: UUID, alert: HandoffAlert) -> HandoffRecei
     receipt_id = audit_id
     if not alert.training:
         previous = None
-        if alert.kind == "LOST_REPORT":
+        if alert.turn_id is not None and alert.kind in {"LOST_REPORT", "RELAY"}:
             previous = await conn.fetchval(
                 """
                 SELECT details->>'receipt_id' FROM l5_audit_log
                 WHERE agent_id = $1 AND action = 'event_ingest' AND target_table = $2
                   AND details->>'owner_user_id' = $3
-                  AND details #>> '{request,kind}' = 'LOST_REPORT'
+                  AND details #>> '{request,kind}' IN ('LOST_REPORT', 'RELAY')
                   AND details #>> '{request,training}' = 'false'
                   AND details #>> '{request,turn_id}' = $4
                 LIMIT 1
