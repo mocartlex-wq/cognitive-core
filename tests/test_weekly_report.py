@@ -55,6 +55,9 @@ def test_policy_isolates_the_document_and_hashes_normalized_inline_content():
 @pytest.mark.parametrize("before, after", [
     ('<!doctype html><html><head><title>Пример</title></head><body\n class="report">', '<h1>Обзор</h1></body></html>'),
     ('<!doctype html><title>Пример</title>', '<h1>Обзор</h1>'),
+    ('<!doctype html><head><template><p>example</p></template></head>', '<h1>Weekly</h1>'),
+    ('<!doctype html><template><template><p>inner</p></template><p>outer</p></template>', '<h1>Weekly</h1>'),
+    ('<!doctype html><head><template><body>sample</body></template></head><body>', '<h1>Weekly</h1></body>'),
 ])
 def test_exit_link_is_added_before_report_content(before, after):
     document = (before + after).encode()
@@ -72,6 +75,7 @@ def test_exit_link_is_added_before_report_content(before, after):
     '<script src="https://example.test/script.js"></script>',
     '<link rel="preconnect" href="https://example.test">',
     '<button onclick="doSomething()">example</button>',
+    '<template><button onclick="doSomething()">example</button></template>',
     '<img src="https://example.test/image.png">',
     '<a href="javascript:alert(1)" rel="noopener noreferrer" target="_blank">example</a>',
     '<a href="https://example.test" target="_blank">example</a>',

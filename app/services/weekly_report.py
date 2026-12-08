@@ -44,6 +44,7 @@ class ReportMarkup(HTMLParser):
         super().__init__()
         self.hashes: dict[str, set[str]] = {"script": set(), "style": set()}
         self.raw_block: str | None = None
+        self.template_depth = 0
         self.body_position: tuple[int, int] | None = None
         self.content_position: tuple[int, int] | None = None
 
@@ -70,6 +71,11 @@ class ReportMarkup(HTMLParser):
                     raise ValueError("source links must use HTTPS and target=_blank rel='noopener noreferrer'")
         if tag in self.hashes:
             self.raw_block = tag
+        if tag == "template":
+            self.template_depth += 1
+        # Template children are validated and hashed, but are not part of the visible document.
+        if self.template_depth:
+            return
         if tag == "body" and self.body_position is None:
             line, column = self.getpos()
             opening = self.get_starttag_text().split("\n")
@@ -82,6 +88,8 @@ class ReportMarkup(HTMLParser):
     def handle_endtag(self, tag):
         if tag == self.raw_block:
             self.raw_block = None
+        if tag == "template" and self.template_depth:
+            self.template_depth -= 1
 
     def handle_data(self, data):
         if self.raw_block:
