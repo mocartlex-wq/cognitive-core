@@ -8,7 +8,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse, Response
 
 from app.db.postgres import get_pool
 from app.security.session import SESSION_COOKIE_NAME, verify_session
-from app.services.weekly_report import active_revision, private_owner, report_policy
+from app.services.weekly_report import active_revision, private_owner, render_report
 
 router = APIRouter()
 
@@ -69,11 +69,11 @@ async def weekly(request: Request):
     try:
         if hashlib.sha256(document).hexdigest() != report["sha256"]:
             raise ValueError("stored revision checksum mismatch")
-        policy = report_policy(document)
+        page, policy = render_report(document)
     except ValueError:
         return PlainTextResponse("Недельный обзор временно недоступен.", 503, headers=_PRIVATE)
     return Response(
-        document,
+        page,
         media_type="text/html; charset=utf-8",
         headers={
             **_PRIVATE,

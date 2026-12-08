@@ -15,6 +15,13 @@ from urllib.parse import urlsplit
 
 MAX_BYTES = 2 * 1024 * 1024
 SHA256 = re.compile(r"[a-f0-9]{64}\Z")
+REPORT_HEADER_TAGS = {"html", "head", "title", "meta", "style", "script", "noscript", "template"}
+REPORT_NAVIGATION = (
+    '<div role="navigation" aria-label="Cognitive Core" style="padding:8px 16px">'
+    '<a href="/" style="display:inline-flex;align-items:center;min-height:44px;padding:0 12px;'
+    'border:1px solid currentColor;border-radius:8px;color:inherit;font-weight:600;'
+    'text-decoration:underline;text-underline-offset:3px">На главную</a></div>'
+)
 PRIVATE_OWNER = """
     SELECT a.user_id FROM core_private.permit p
     JOIN accounts a ON lower(a.email) = p.email
@@ -37,6 +44,9 @@ class ReportMarkup(HTMLParser):
         super().__init__()
         self.hashes: dict[str, set[str]] = {"script": set(), "style": set()}
         self.raw_block: str | None = None
+        self.template_depth = 0
+        self.body_position: tuple[int, int] | None = None
+        self.content_position: tuple[int, int] | None = None
 
     def handle_starttag(self, tag, attrs):
         attributes = dict(attrs)
@@ -61,10 +71,25 @@ class ReportMarkup(HTMLParser):
                     raise ValueError("source links must use HTTPS and target=_blank rel='noopener noreferrer'")
         if tag in self.hashes:
             self.raw_block = tag
+        if tag == "template":
+            self.template_depth += 1
+        # Template children are validated and hashed, but are not part of the visible document.
+        if self.template_depth:
+            return
+        if tag == "body" and self.body_position is None:
+            line, column = self.getpos()
+            opening = self.get_starttag_text().split("\n")
+            line += len(opening) - 1
+            column = (column if len(opening) == 1 else 0) + len(opening[-1])
+            self.body_position = line, column
+        if self.content_position is None and tag not in REPORT_HEADER_TAGS:
+            self.content_position = self.getpos()
 
     def handle_endtag(self, tag):
         if tag == self.raw_block:
             self.raw_block = None
+        if tag == "template" and self.template_depth:
+            self.template_depth -= 1
 
     def handle_data(self, data):
         if self.raw_block:
@@ -72,7 +97,7 @@ class ReportMarkup(HTMLParser):
             self.hashes[self.raw_block].add(f"'sha256-{digest}'")
 
 
-def report_policy(document: bytes) -> str:
+def parse_report(document: bytes) -> tuple[str, ReportMarkup]:
     if not document or len(document) > MAX_BYTES:
         raise ValueError("report must be between 1 byte and 2 MiB")
     markup = document.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
@@ -85,6 +110,10 @@ def report_policy(document: bytes) -> str:
         raise ValueError(f"unclosed {parser.raw_block} block")
     if sum(map(len, parser.hashes.values())) > 32:
         raise ValueError("report has too many separate script or style blocks")
+    return markup, parser
+
+
+def policy_for_report(parser: ReportMarkup) -> str:
     script = " ".join(sorted(parser.hashes["script"])) or "'none'"
     style = " ".join(sorted(parser.hashes["style"])) or "'none'"
     return (
@@ -93,6 +122,22 @@ def report_policy(document: bytes) -> str:
         "img-src data:; connect-src 'none'; worker-src 'none'; form-action 'none'; "
         "frame-ancestors 'none'; base-uri 'none'"
     )
+
+
+def report_policy(document: bytes) -> str:
+    _, parser = parse_report(document)
+    return policy_for_report(parser)
+
+
+def render_report(document: bytes) -> tuple[str, str]:
+    # Validate the stored HTML before adding the site's own fixed navigation.
+    markup, parser = parse_report(document)
+    position = len(markup)
+    navigation_position = parser.body_position or parser.content_position
+    if navigation_position:
+        line, column = navigation_position
+        position = sum(len(part) + 1 for part in markup.split("\n", line - 1)[:-1]) + column
+    return markup[:position] + REPORT_NAVIGATION + markup[position:], policy_for_report(parser)
 
 
 def approved_report(document: bytes, expected: str) -> None:

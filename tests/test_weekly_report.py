@@ -14,7 +14,14 @@ from fastapi import FastAPI, Request
 from app.api import weekly_report as route
 from app.api.auth import EmailRequestBody
 from app.services.email_templates import otp_code
-from app.services.weekly_report import active_revision, approved_report, report_policy, switch_revision
+from app.services.weekly_report import (
+    REPORT_NAVIGATION,
+    active_revision,
+    approved_report,
+    render_report,
+    report_policy,
+    switch_revision,
+)
 
 
 def markup(body):
@@ -45,6 +52,21 @@ def test_policy_isolates_the_document_and_hashes_normalized_inline_content():
         approved_report(REPORT, "0" * 64)
 
 
+@pytest.mark.parametrize("before, after", [
+    ('<!doctype html><html><head><title>Пример</title></head><body\n class="report">', '<h1>Обзор</h1></body></html>'),
+    ('<!doctype html><title>Пример</title>', '<h1>Обзор</h1>'),
+    ('<!doctype html><head><template><p>example</p></template></head>', '<h1>Weekly</h1>'),
+    ('<!doctype html><template><template><p>inner</p></template><p>outer</p></template>', '<h1>Weekly</h1>'),
+    ('<!doctype html><head><template><body>sample</body></template></head><body>', '<h1>Weekly</h1></body>'),
+])
+def test_exit_link_is_added_before_report_content(before, after):
+    document = (before + after).encode()
+    page, policy = render_report(document)
+    assert page == before + REPORT_NAVIGATION + after
+    assert '<a href="/"' in REPORT_NAVIGATION
+    assert policy == report_policy(document)
+
+
 @pytest.mark.parametrize("body", [
     '<form action="/auth/logout"></form>',
     '<iframe src="https://example.test"></iframe>',
@@ -53,6 +75,7 @@ def test_policy_isolates_the_document_and_hashes_normalized_inline_content():
     '<script src="https://example.test/script.js"></script>',
     '<link rel="preconnect" href="https://example.test">',
     '<button onclick="doSomething()">example</button>',
+    '<template><button onclick="doSomething()">example</button></template>',
     '<img src="https://example.test/image.png">',
     '<a href="javascript:alert(1)" rel="noopener noreferrer" target="_blank">example</a>',
     '<a href="https://example.test" target="_blank">example</a>',
@@ -129,7 +152,8 @@ async def test_report_and_entry_are_limited_to_owner_cookies(owner_browser):
         assert response.status_code == report_status
         assert "no-store" in response.headers["Cache-Control"]
         if allowed:
-            assert response.content == REPORT
+            assert response.text.count(REPORT_NAVIGATION) == 1
+            assert response.text.replace(REPORT_NAVIGATION, "", 1) == REPORT.decode().replace("\r\n", "\n")
             assert response.headers["X-Weekly-Report-SHA256"] == digest(REPORT)
             assert response.headers["Content-Security-Policy"] == report_policy(REPORT)
             assert response.headers["Referrer-Policy"] == "no-referrer"
