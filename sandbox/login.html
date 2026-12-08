@@ -46,6 +46,17 @@
     color: var(--glass-text);
     letter-spacing: -0.02em;
   }
+
+  .login-home {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-bottom: 12px;
+    color: var(--glass-text);
+    font-weight: 600;
+    text-underline-offset: 3px;
+  }
+  .login-home:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
   .login-card .subtitle {
     color: var(--glass-text-dim);
     font-size: 14.5px;
@@ -231,6 +242,7 @@
 
 <main class="login-wrap">
   <div class="login-card">
+    <a class="login-home" href="/">На главную</a>
 
     <section id="step1" class="login-step active">
       <h1>Вход в Cognitive Core</h1>
