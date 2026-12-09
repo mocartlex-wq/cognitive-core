@@ -7,9 +7,9 @@
   <title>Память проекта — Cognitive Core</title>
   <link rel="stylesheet" href="/static/shared.css?v=20260520j">
   <link rel="stylesheet" href="/static/glass.css?v=20260613">
-  <link rel="stylesheet" href="/static/memory.css?v=1">
+  <link rel="stylesheet" href="/static/memory.css?v=2">
   <script src="/static/head-bootstrap.js?v=20260522"></script>
-  <script src="/static/memory.js?v=1" defer></script>
+  <script src="/static/memory.js?v=2" defer></script>
 <link rel="stylesheet" href="/static/site.css?v=1">
 <script src="/static/theme.js?v=20261121" defer></script>
 </head>
@@ -30,6 +30,7 @@
           <div class="filter-grid">
             <label>Проект<input name="domain" maxlength="64"></label>
             <label>Имя или ID автора<input name="agent" maxlength="160"></label>
+            <label>Помощник<select name="assistant_id" id="assistant-filter"><option value="">Все помощники</option></select></label>
             <label>ID чата или сессии<input name="session_id" maxlength="200"></label>
             <label>UUID записи<input name="record_id" spellcheck="false" autocapitalize="none"
               pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"></label>
@@ -57,6 +58,18 @@
           <span id="copy-status" role="status"></span>
         </div>
         <div id="body-fields"></div>
+        <details id="assistant-panel" hidden>
+          <summary id="assistant-action">Назначить помощника для чата</summary>
+          <p id="assistant-hint">Записи этого чата будут доступны по имени помощника.</p>
+          <form id="assistant-form">
+            <label id="assistant-choice" hidden>Помощник<select id="assistant-picker">
+              <option value="">Создать помощника</option>
+            </select></label>
+            <label id="assistant-name-field">Имя помощника<input id="assistant-name" maxlength="100" required></label>
+            <button type="submit" class="primary" id="assistant-save">Сохранить</button>
+            <p id="assistant-status" role="status"></p>
+          </form>
+        </details>
       </article>
       <section id="discussion" class="panel" hidden>
         <h2>Комментарии владельца</h2>
