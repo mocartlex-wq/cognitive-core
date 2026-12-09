@@ -1,8 +1,9 @@
 'use strict';
 
 const apiRoot = '/user/memory/records';
+const assistantsPath = '/user/memory/assistants';
 const here = new URL(location.href);
-const filterNames = ['q', 'domain', 'agent', 'session_id', 'record_id'];
+const filterNames = ['q', 'domain', 'agent', 'assistant_id', 'session_id', 'record_id'];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const $ = id => document.getElementById(id);
 const listURL = new URL('/ui/memory', location.origin);
@@ -43,6 +44,7 @@ async function request(path, options) {
   if (!res.ok) {
     const error = new Error('HTTP ' + res.status);
     error.status = res.status;
+    if (res.status === 409) error.detail = (await res.json().catch(() => ({}))).detail;
     throw error;
   }
   return res.json();
@@ -80,7 +82,8 @@ function renderRecord(r) {
   const url = new URL(listURL);
   url.searchParams.set('record', r.id);
   link.href = url;
-  const meta = [r.domain, author(r), dateLabel(r.timestamp), statusLabels.get(r.status) || r.status];
+  const meta = [r.domain, r.assistant_name || author(r), r.chat_id || r.session_id, dateLabel(r.timestamp),
+    statusLabels.get(r.status) || r.status];
   if (r.comment_count) meta.push('Комментарии: ' + r.comment_count);
   item.append(link, node('p', meta.filter(Boolean).join(' · '), 'meta'));
   if (r.result) item.append(node('p', r.result));
@@ -122,17 +125,50 @@ function setupList() {
     location.assign(url);
   };
   loadList();
+  const selected = listURL.searchParams.get('assistant_id');
+  const picker = $('assistant-filter');
+  if (selected) picker.add(new Option('Выбранный помощник', selected, true, true));
+  fillAssistants(picker, selected).catch(e => {
+    if (e.status !== 401) picker.title = 'Не удалось загрузить список помощников. Обновите страницу.';
+  });
+}
+
+async function fillAssistants(picker, selected) {
+  const {items} = await request(assistantsPath);
+  const first = picker.options[0];
+  picker.replaceChildren(first, ...items.map(item => new Option(item.name, item.id)));
+  if (selected && !items.some(item => item.id === selected)) {
+    picker.add(new Option('Выбранный помощник недоступен', selected));
+  }
+  picker.value = selected || '';
+}
+
+function filterLink(name, value, label) {
+  const link = node('a', label);
+  const url = new URL('/ui/memory', location.origin);
+  url.searchParams.set(name, value);
+  link.href = url;
+  return link;
 }
 
 function showDetail(r) {
   $('record-title').textContent = r.task || 'Запись памяти';
   document.title = $('record-title').textContent + ' — Память проекта';
+  const chat = r.chat_id || r.session_id;
   const fields = [
-    ['Время записи', dateLabel(r.timestamp)], ['Проект', r.domain], ['Автор', author(r)],
-    ['Чат / сессия', r.session_id], ['Тип', kindLabels.get(r.kind) || r.kind],
+    ['Время записи', dateLabel(r.timestamp)], ['Проект', r.domain], ['Подключение', author(r)],
+    ['Помощник', r.assistant_id ? filterLink('assistant_id', r.assistant_id, r.assistant_name) : 'Не указан'],
+    ['Чат', chat ? filterLink('session_id', chat, chat) : 'ID чата не записан'],
+    ['Сессия', r.session_id !== chat ? r.session_id : null],
+    ['Тип', kindLabels.get(r.kind) || r.kind],
     ['Статус', statusLabels.get(r.status) || r.status], ['UUID', r.id],
   ];
-  $('metadata').replaceChildren(...fields.filter(([,v]) => v).flatMap(([k,v]) => [node('dt', k), node('dd', v)]));
+  $('metadata').replaceChildren(...fields.filter(([,v]) => v).flatMap(([k,v]) => {
+    const dd = node('dd', '');
+    dd.append(v);
+    return [node('dt', k), dd];
+  }));
+  $('body-fields').replaceChildren();
   if (r.is_latest === false) {
     const version = node('dd', 'Архивная запись');
     if (uuid.test(r.latest_id)) {
@@ -165,6 +201,57 @@ function showDetail(r) {
   $('detail-status').textContent = '';
   $('detail').hidden = false;
   $('discussion').hidden = false;
+}
+
+function setupAssistant(r, recordPath) {
+  const chat = r.chat_id || r.session_id;
+  if (!chat || chat.length > 200) return;
+  const picker = $('assistant-picker');
+  const input = $('assistant-name');
+  const status = $('assistant-status');
+  const button = $('assistant-save');
+  function updateForm() {
+    $('assistant-action').textContent = r.assistant_id ? 'Переименовать помощника' : 'Назначить помощника для чата';
+    $('assistant-hint').textContent = r.assistant_id
+      ? 'Новое имя появится во всех чатах этого помощника.'
+      : 'Привязка действует для записей этого чата на данном подключении.';
+    $('assistant-choice').hidden = Boolean(r.assistant_id);
+    $('assistant-name-field').hidden = !r.assistant_id && Boolean(picker.value);
+    input.required = !$('assistant-name-field').hidden;
+  }
+  picker.onchange = updateForm;
+  input.value = r.assistant_name || '';
+  updateForm();
+  $('assistant-panel').hidden = false;
+  if (!r.assistant_id) {
+    button.disabled = true;
+    fillAssistants(picker, null)
+      .then(() => { button.disabled = false; })
+      .catch(() => { status.textContent = 'Не удалось загрузить помощников. Обновите страницу.'; });
+  }
+  $('assistant-form').onsubmit = async e => {
+    e.preventDefault();
+    if (button.disabled) return;
+    const renaming = Boolean(r.assistant_id);
+    const body = !renaming && picker.value ? {assistant_id: picker.value} : {name: input.value.trim()};
+    const path = renaming ? assistantsPath + '/' + encodeURIComponent(r.assistant_id) : recordPath + '/assistant';
+    button.disabled = true;
+    status.textContent = 'Сохраняем…';
+    try {
+      const saved = await request(path, {method: renaming ? 'PATCH' : 'PUT',
+        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      r.assistant_id = saved.id;
+      r.assistant_name = input.value = saved.name;
+      showDetail(r);
+      updateForm();
+      status.textContent = renaming ? 'Имя сохранено.' : 'Помощник назначен.';
+    } catch (e) {
+      if (e.status === 409) status.textContent = typeof e.detail === 'string' ? e.detail : 'Обновите страницу и повторите.';
+      else failure(status, e);
+    } finally {
+      button.disabled = false;
+    }
+  };
 }
 
 function setupComments(recordId, path) {
@@ -257,6 +344,7 @@ async function openRecord(id) {
   try {
     const r = await request(path);
     showDetail(r);
+    setupAssistant(r, path);
     setupComments(id, path + '/comments');
   } catch (e) {
     failure($('detail-status'), e, () => openRecord(id));

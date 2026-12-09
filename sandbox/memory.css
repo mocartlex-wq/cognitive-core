@@ -13,7 +13,7 @@
 .memory-page summary { cursor: pointer; padding: 4px 0; }
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); gap: 14px; margin: 12px 0; }
 .filter-grid label { display: grid; gap: 5px; }
-.memory-page input, .memory-page textarea, .memory-page button { border: 1px solid var(--glass-border); border-radius: 8px; padding: 9px 12px; background: var(--glass-base-bg); color: var(--glass-text); font: inherit; min-height: 42px; }
+.memory-page input, .memory-page textarea, .memory-page select, .memory-page button { border: 1px solid var(--glass-border); border-radius: 8px; padding: 9px 12px; background: var(--glass-base-bg); color: var(--glass-text); font: inherit; min-height: 42px; }
 .memory-page textarea { display: block; resize: vertical; width: 100%; margin: 6px 0 10px; box-sizing: border-box; }
 .memory-page input { min-width: 0; width: 100%; }
 .memory-page button { cursor: pointer; font-size: 14px; font-weight: 600; }
@@ -35,9 +35,12 @@
 .memory-page .comment { padding: 14px 0; border-top: 1px solid var(--glass-border); }
 .memory-page .comment p { margin: 5px 0 0; }
 .memory-page #compose { margin-bottom: 18px; }
+.memory-page #assistant-panel { margin-top: 20px; border-top: 1px solid var(--glass-border); padding-top: 12px; }
+.memory-page #assistant-form label { display: grid; gap: 5px; max-width: 24rem; margin-bottom: 10px; }
+.memory-page select { width: 100%; min-width: 0; }
 @media (max-width: 550px) {
   .memory-page { padding: 20px 14px 88px; }
-  .memory-page input, .memory-page textarea { font-size: 16px; }
+  .memory-page input, .memory-page textarea, .memory-page select { font-size: 16px; }
   .memory-page dl { grid-template-columns: 1fr; gap: 2px; }
   .memory-page dd { margin-bottom: 6px; }
 }
