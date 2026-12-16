@@ -5,7 +5,7 @@ from uuid import UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 
-from app.models.team_rules import Answer, Case, Feedback, Rule, Start
+from app.models.team_rules import Answer, Case, Feedback, Opinion, Rule, Start
 
 DEMO = Case(
     title="Порядок просмотра демонстрационных материалов",
@@ -272,7 +272,62 @@ async def feedback(conn, owner, case_id, body: Feedback):
     return receipt
 
 
-async def history(conn, owner, case_id, agent, *, before=None):
+_OPINION_COLUMNS = """id,case_id,run_id,rule_id,rule_version,author,request_id,score,reason,advice,created_at"""
+
+
+def opinion_data(row):
+    data = dict(row)
+    data["advice"] = json.loads(row["advice"]) if row["advice"] is not None else None
+    return data
+
+
+async def record_opinion(conn, owner, agent, body: Opinion):
+    await locked_case(conn, owner, body.case_id, agent)
+    previous = await conn.fetchrow(
+        f"""SELECT {_OPINION_COLUMNS} FROM team_rule_opinions
+        WHERE case_id=$1 AND author=$2 AND request_id=$3""",
+        body.case_id, agent, body.request_id,
+    )
+    if previous:
+        stored = opinion_data(previous)
+        if Opinion.model_validate({key: stored[key] for key in Opinion.model_fields}) != body:
+            raise HTTPException(409, "Этот ID запроса уже использован для другой оценки.")
+        return stored
+
+    snapshot = await conn.fetchval(
+        "SELECT assessment FROM team_rule_runs WHERE case_id=$1 AND id=$2", body.case_id, body.run_id,
+    )
+    if snapshot is None:
+        raise HTTPException(404, "Просмотр не найден.")
+    rule = next((r for r in json.loads(snapshot)["rules"] if r["rule_id"] == str(body.rule_id)), None)
+    if rule is None or rule["version"] != body.rule_version:
+        raise HTTPException(422, "Версия правила должна совпадать со снимком просмотра.")
+
+    row = await conn.fetchrow(
+        f"""INSERT INTO team_rule_opinions
+        (id,case_id,run_id,rule_id,rule_version,author,request_id,score,reason,advice)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING {_OPINION_COLUMNS}""",
+        uuid4(), body.case_id, body.run_id, body.rule_id, body.rule_version,
+        agent, body.request_id, body.score, body.reason, body.advice.model_dump_json() if body.advice else None,
+    )
+    return opinion_data(row)
+
+
+async def latest_opinions(conn, case_id, rules, *, run_id=None):
+    rows = await conn.fetch(
+        f"""SELECT DISTINCT ON (rule_id,author) {_OPINION_COLUMNS}
+        FROM team_rule_opinions WHERE case_id=$1 AND ($2::uuid IS NULL OR run_id=$2)
+        ORDER BY rule_id,author,rule_version DESC,seq DESC""",
+        case_id, run_id,
+    )
+    return [
+        {**opinion_data(row), "rule_address": rules[str(row["rule_id"])]["address"],
+         "current_rule_version": rules[str(row["rule_id"])]["version"]}
+        for row in rows
+    ]
+
+
+async def history(conn, owner, case_id, agent, *, before=None, run_id=None):
     if case_id == case_key(owner, DEMO):
         spec = DEMO
     else:
@@ -289,9 +344,15 @@ async def history(conn, owner, case_id, agent, *, before=None):
                                  ORDER BY created_at DESC,id DESC LIMIT 30""",
         case_id,
     )
+    rules = await rules_at(conn, case_id, spec)
+    if run_id is not None and not await conn.fetchval(
+        "SELECT EXISTS(SELECT 1 FROM team_rule_runs WHERE id=$1 AND case_id=$2)", run_id, case_id,
+    ):
+        raise HTTPException(404, "Просмотр не найден.")
     return {
         "case": card(case_id, spec),
-        "rules": list((await rules_at(conn, case_id, spec)).values()),
+        "rules": list(rules.values()),
+        "agent_opinions": await latest_opinions(conn, case_id, rules, run_id=run_id),
         "decisions": [result(row, spec) for row in rows[:30]],
         "next_before": str(rows[29]["id"]) if len(rows) > 30 else None,
         "recent_feedback": [{**json.loads(e["receipt"]), "created_at": e["created_at"]} for e in events],

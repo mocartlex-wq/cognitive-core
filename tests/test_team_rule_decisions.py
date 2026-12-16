@@ -33,14 +33,16 @@ async def env(monkeypatch):
     try:
         await pool.execute("CREATE TABLE accounts(user_id uuid PRIMARY KEY)")
         await pool.execute("INSERT INTO accounts VALUES($1),($2)", first, other)
-        path = next((Path(__file__).resolve().parents[1] / "alembic" / "versions").glob("*0031_team_rule_decisions.py"))
-        module = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location("team_migration", path))
-        spec.loader.exec_module(module)
-        statements = []
-        monkeypatch.setattr(module, "op", SimpleNamespace(execute=statements.append))
-        module.upgrade()
-        for sql in statements:
-            await pool.execute(sql)
+        migrations = Path(__file__).resolve().parents[1] / "alembic" / "versions"
+        for name in ("0031_team_rule_decisions", "0037_team_rule_opinions"):
+            path = next(migrations.glob(f"*{name}.py"))
+            module = importlib.util.module_from_spec(spec := importlib.util.spec_from_file_location(name, path))
+            spec.loader.exec_module(module)
+            statements = []
+            monkeypatch.setattr(module, "op", SimpleNamespace(execute=statements.append))
+            module.upgrade()
+            for sql in statements:
+                await pool.execute(sql)
 
         async def get_pool():
             return pool
@@ -181,6 +183,84 @@ async def test_weight_log_and_compatible_rules(env):
     assert new_run["ask_owner"] and refined.json()["rule_id"] in new_run["assessment"]["applied_rule_ids"]
     assert (await call("resolve_team_rules", owner, {"case_id": key, "instance_id": run["instance_id"]}))["choice"] == "diagram_first"
     assert exact["source"] == "owner_cabinet" and exact["reason"] == feedback["reason"] and exact["version"] == 2
+
+
+@pytest.mark.asyncio
+async def test_two_agent_opinions_preserve_owner_choice_and_rule_weights(env):
+    client, owner, other = env
+    cfg = {**ledger.DEMO.model_dump(), "project": "rule-opinions", "agents": ["pilot-agent", "compare-agent", "reader"]}
+    key = (await client.post("/user/team-decisions/cases", json=cfg, headers=owner_headers())).json()["case_id"]
+    start = {"case_id": key, "instance_id": str(uuid4())}
+    run = await call("resolve_team_rules", owner, start)
+    rule_id = run["assessment"]["applied_rule_ids"][0]
+    body = {
+        "request_id": str(uuid4()), "case_id": key, "run_id": run["conflict_id"], "rule_id": rule_id, "rule_version": 1,
+        "score": 8, "reason": "Схема помогает первому знакомству.",
+        "advice": {"choice": "diagram_first", "duration": "once",
+                   "rationale": "Первый демонстрационный просмотр.",
+                   "alternative_when": "Сверяем значения по строкам."},
+    }
+    second_body = {
+        **body, "score": 3, "reason": "При сверке важнее таблица.",
+        "advice": {**body["advice"], "choice": "table_first", "rationale": "Задача про числа.",
+                   "alternative_when": "Знакомимся с общей структурой."},
+    }
+    first, repeated, second = await asyncio.gather(
+        call("record_team_rule_opinion", owner, body),
+        call("record_team_rule_opinion", owner, body),
+        call("record_team_rule_opinion", owner, second_body, actor="compare-agent"),
+    )
+    assert first == repeated and first["id"] != second["id"]
+    assert (first["author"], second["author"]) == ("pilot-agent", "compare-agent")
+    assert (await call("record_team_rule_opinion", owner, {**body, "score": 9}))["_status"] == 409
+    assert (await call("record_team_rule_opinion", owner, body, actor="outsider"))["_status"] == 404
+    assert (await call("record_team_rule_opinion", other, body))["_status"] == 404
+    assert (await call("record_team_rule_opinion", owner, {**body, "request_id": str(uuid4()), "run_id": str(uuid4())}))["_status"] == 404
+    assert (await call("record_team_rule_opinion", owner, {**body, "request_id": str(uuid4()), "rule_version": 2}))["_status"] == 422
+    with pytest.raises(ValidationError):
+        await call("record_team_rule_opinion", owner, {**body, "author": "compare-agent"})
+    for field in ("choice", "duration", "owner_id"):
+        with pytest.raises(ValidationError):
+            await call("record_team_rule_opinion", owner, {**body, field: "once"})
+
+    history = await call("team_rule_history", owner, {"case_id": key}, actor="reader")
+    assert {row["author"]: (row["score"], row["reason"]) for row in history["agent_opinions"]} == {
+        "pilot-agent": (8, body["reason"]), "compare-agent": (3, second_body["reason"]),
+    }
+    assert {row["weight"] for row in history["rules"]} == {8}
+    assert await call("team_rule_history", owner, {"case_id": key}, actor="outsider") == {
+        "_error": "Ситуация не найдена.", "_status": 404,
+    }
+    assert (await call("team_rule_history", other, {"case_id": key}))["_status"] == 404
+    path = "/user/team-decisions/" + run["conflict_id"]
+    assert (await client.get(path, headers=owner_headers(True))).status_code == 404
+    opened = (await client.get(path, headers=owner_headers())).json()
+    assert opened["run_opinions"] == opened["agent_opinions"] == history["agent_opinions"]
+    assert opened["status"] == "pending_owner" and opened["choice"] is opened["duration"] is None
+    assert not (await call("resolve_team_rules", owner, start))["ask_owner"]
+
+    saved = await client.post(path + "/answer", json={"choice": "table_first", "duration": "once"}, headers=owner_headers())
+    assert saved.json()["decision_source"] == "owner_cabinet"
+    new_run = await call("resolve_team_rules", owner, {**start, "instance_id": str(uuid4())}, actor="reader")
+    assert new_run["ask_owner"] and new_run["status"] == "pending_owner"
+    scope = {"case_id": key, "run_id": new_run["conflict_id"]}
+    assert (await call("team_rule_history", owner, scope, actor="reader"))["agent_opinions"] == []
+
+    feedback = {"id": str(uuid4()), "rule_id": rule_id, "delta": 1, "reason": "Подтверждённый результат",
+                "evidence_run_id": run["conflict_id"]}
+    feedback_path = "/user/team-decisions/cases/" + key + "/feedback"
+    response = await client.post(feedback_path, json=feedback, headers=owner_headers())
+    assert response.status_code == 200 and response.json()["version"] == 2
+    latest = await call("resolve_team_rules", owner, {**start, "instance_id": str(uuid4())})
+    updated = {**body, "request_id": str(uuid4()), "run_id": latest["conflict_id"], "rule_version": 2, "score": 9}
+    assert (await call("record_team_rule_opinion", owner, updated))["score"] == 9
+    late = {**body, "request_id": str(uuid4()), "score": 2}
+    assert (await call("record_team_rule_opinion", owner, late))["score"] == 2
+    timeline = await call("team_rule_history", owner, {"case_id": key}, actor="reader")
+    assert {row["author"]: (row["score"], row["rule_version"], row["current_rule_version"])
+            for row in timeline["agent_opinions"]} == {"pilot-agent": (9, 2, 2), "compare-agent": (3, 1, 2)}
+    prior = await call("team_rule_history", owner, {"case_id": key, "run_id": run["conflict_id"]}, actor="reader")
+    assert {row["author"]: row["score"] for row in prior["agent_opinions"]} == {"pilot-agent": 2, "compare-agent": 3}
 
 
 def test_addresses_and_bounded_action():
