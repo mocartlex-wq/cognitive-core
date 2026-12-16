@@ -63,7 +63,12 @@ async def get_decision(run_id: UUID, owner=Depends(cabinet)):
     pool = await get_pool()
     async with pool.acquire() as conn, conn.transaction():
         spec, run = await rules.find_run(conn, owner, run_id)
-        return rules.result(run, spec)
+        active_rules = await rules.rules_at(conn, run["case_id"], spec)
+        return {
+            **rules.result(run, spec),
+            "agent_opinions": await rules.latest_opinions(conn, run["case_id"], active_rules),
+            "run_opinions": await rules.latest_opinions(conn, run["case_id"], active_rules, run_id=run_id),
+        }
 
 
 @router.post("/{run_id}/answer")

@@ -10,6 +10,8 @@ label{display:block;padding:6px 0}button{font:inherit;padding:8px 16px;border-ra
 button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{outline:3px solid var(--cc-link);outline-offset:2px}
 #scope,.hint{color:var(--cc-muted)}li{margin:8px 0}p{overflow-wrap:anywhere}select,input{font:inherit;max-width:100%}
 .actions{display:flex;gap:8px;flex-wrap:wrap}#edit-draft{color:var(--cc-link);background:transparent;border:1px solid var(--cc-line)}
+#opinions{margin:18px 0;padding:14px 16px;border:1px solid var(--cc-line);border-radius:8px;overflow-wrap:anywhere}
+#opinions h3{margin:0 0 8px}#opinions h4{margin:12px 0 4px}#opinions ul{padding-inline-start:20px}
 #chat-draft{margin:18px 0}#draft-title{margin:0}details{margin-top:20px}summary{cursor:pointer}
 </style></head><body><main><a href="/ui/profile">← Личный кабинет</a>
 <h1>Решения по правилам</h1><p role="status" id="status">Загрузка…</p>
@@ -17,6 +19,12 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{o
 <section id="recent" hidden><h2>Последние просмотры</h2><ul></ul></section>
 <article id="detail" hidden><h2 id="title"></h2><p id="scope"></p>
 <p id="outcome"></p>
+<section id="opinions" hidden aria-labelledby="opinions-title">
+<h3 id="opinions-title">Оценки агентов</h3>
+<p class="hint">Мнения об актуальности правил. Решение о порядке и сроке подтверждаете вы.</p>
+<div id="run-advice" hidden><h4>Рекомендации к этому просмотру</h4><ul id="advice-list"></ul></div>
+<details id="latest-opinions" open><summary>Последняя оценка каждого автора по правилу</summary><ul id="opinions-list"></ul></details>
+</section>
 <section id="chat-draft" hidden aria-labelledby="draft-title">
 <h3 id="draft-title">Проверьте выбор из чата</h3><p id="draft-summary"></p>
 <div class="actions"><button type="button" id="confirm-draft">Подтвердить этот выбор</button>
@@ -35,4 +43,4 @@ button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{o
 <form id="rate"><label>Правило <select required name="rule_id" id="rule-select"></select></label>
 <label>Изменение веса <select required name="delta"><option value="">Выберите</option><option value="1">Повысить на 1</option><option value="-1">Снизить на 1</option></select></label>
 <label>Что показал этот просмотр? <input required name="reason" maxlength="120"></label><button>Сохранить отзыв</button>
-</form></details></article></main><script src="/static/team-decisions.js?v=2" defer></script></body></html>
+</form></details></article></main><script src="/static/team-decisions.js?v=3" defer></script></body></html>
