@@ -1,4 +1,4 @@
-﻿import hashlib
+import hashlib
 import io
 import json
 import logging
@@ -593,7 +593,7 @@ async def _maybe_snapshot(domain: str) -> _uuid.UUID | None:
         # нему: это не требует миграции и работает для обоих форматов.
         last = await conn.fetchrow(
             """
-            SELECT snapshot_time, snapshot_hash
+            SELECT snapshot_time, l3_content_hash
             FROM l4_snapshots
             WHERE snapshot_type = 'full'
               AND s3_path LIKE '%/' || $1 || '/%'
@@ -605,21 +605,25 @@ async def _maybe_snapshot(domain: str) -> _uuid.UUID | None:
 
         # Текущие L3 данные
         knowledge_rows = await conn.fetch(
-            "SELECT * FROM l3_master_knowledge WHERE domain = $1 AND effective_to IS NULL", domain
+            "SELECT * FROM l3_master_knowledge WHERE domain = $1 AND effective_to IS NULL ORDER BY id", domain
         )
         tool_rows = await conn.fetch(
-            "SELECT * FROM l3_tools_registry WHERE domain = $1 AND effective_to IS NULL", domain
+            "SELECT * FROM l3_tools_registry WHERE domain = $1 AND effective_to IS NULL ORDER BY id", domain
         )
 
-    knowledge_data = json.dumps([dict(r) for r in knowledge_rows], ensure_ascii=False, default=str)
-    tools_data = json.dumps([dict(r) for r in tool_rows], ensure_ascii=False, default=str)
-    current_hash = hashlib.sha256((knowledge_data + tools_data).encode()).hexdigest()
+    knowledge = [dict(row) for row in knowledge_rows]
+    tools = [dict(row) for row in tool_rows]
+    knowledge_data = json.dumps(knowledge, ensure_ascii=False, default=str)
+    tools_data = json.dumps(tools, ensure_ascii=False, default=str)
+    content_hash = hashlib.sha256((knowledge_data + tools_data).encode("utf-8")).hexdigest()
 
     # Проверяем изменения
     if last:
         last_time = last["snapshot_time"]
         weeks_elapsed = (datetime.now(timezone.utc) - last_time).days / 7
-        hash_changed = last["snapshot_hash"] != current_hash
+        # Old rows have no separate change fingerprint. Write a new snapshot
+        # without altering the integrity metadata of the previous backup.
+        hash_changed = last["l3_content_hash"] != content_hash
 
         if weeks_elapsed < settings.l4_full_snapshot_interval_weeks and not hash_changed:
             # Раньше — тихий None: /health показывал «last_l4_snapshot 13 дней
@@ -639,11 +643,13 @@ async def _maybe_snapshot(domain: str) -> _uuid.UUID | None:
     s3_path = snapshot_key(domain, str(snapshot_id))
     s3 = get_s3()
     snapshot_blob = json.dumps({
-        "knowledge": [dict(r) for r in knowledge_rows],
-        "tools": [dict(r) for r in tool_rows],
-        "hash": current_hash,
+        "format_version": 2,
+        "knowledge": knowledge,
+        "tools": tools,
+        "hash": content_hash,
         "created_at": now.isoformat(),
     }, ensure_ascii=False, default=str).encode("utf-8")
+    snapshot_hash = hashlib.sha256(snapshot_blob).hexdigest()
 
     s3.put_object(
         bucket_name=settings.s3_bucket,
@@ -658,15 +664,14 @@ async def _maybe_snapshot(domain: str) -> _uuid.UUID | None:
             INSERT INTO l4_snapshots
                 (id, snapshot_time, snapshot_type, l3_knowledge_snapshot, l3_tools_snapshot,
                  total_knowledge_records, total_tools, changed_knowledge_records, changed_tools,
-                 snapshot_hash, s3_path, is_verified, comment)
-            VALUES ($1, $2, 'full', $3, $4, $5, $6, $7, $8, $9, $10, false, 'weekly snapshot')
+                 snapshot_hash, l3_content_hash, s3_path, is_verified, comment)
+            VALUES ($1, $2, 'full', $3, $4, $5, $6, $7, $8, $9, $10, $11, false, 'weekly snapshot')
             """,
             snapshot_id, now,
-            json.dumps([dict(r) for r in knowledge_rows], ensure_ascii=False, default=str),
-            json.dumps([dict(r) for r in tool_rows], ensure_ascii=False, default=str),
-            len(knowledge_rows), len(tool_rows),
-            len(knowledge_rows), len(tool_rows),
-            current_hash, s3_path,
+            knowledge_data, tools_data,
+            len(knowledge), len(tools),
+            len(knowledge), len(tools),
+            snapshot_hash, content_hash, s3_path,
         )
 
     return snapshot_id

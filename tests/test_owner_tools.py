@@ -203,10 +203,10 @@ async def test_real_snapshot_roundtrip_preserves_manual_body_and_old_restore_can
     key, = objects
     saved = json.loads(objects[key])
     assert saved["tools"][0]["owner_managed"] is True
-    # Use an integrity-approved full-blob snapshot. Legacy content-hash verification
-    # is a separate compatibility issue outside the registry lifecycle.
-    await registry.execute("UPDATE l4_snapshots SET snapshot_hash=$1 WHERE id=$2",
-                           hashlib.sha256(objects[key]).hexdigest(), snapshot)
+    assert saved["format_version"] == 2
+    verified = await memory.verify_snapshot(snapshot, header_request())
+    assert verified["status"] == "ok" and verified["actual_hash"] == hashlib.sha256(objects[key]).hexdigest()
+    assert await consolidator._maybe_snapshot("skills") is None
     await registry.execute("DELETE FROM l3_tools_registry WHERE id=$1", card["id"])
     monkeypatch.setattr(owner_security, "resolve_owner_user_id", AsyncMock(return_value=str(uuid4())))
     assert (await memory.restore_snapshot(snapshot, header_request()))["tools_count"] == 0
@@ -222,6 +222,7 @@ async def test_real_snapshot_roundtrip_preserves_manual_body_and_old_restore_can
     assert await shared_tools.read_shared_tool(card["id"], owner.user_id) == card
     assert len(await operative.search_pgvector([1.]+[0.]*383, "skills", 3, owner.user_id)) == 1
     # Old full-blob backup has no authorship flag. Same UUID must not overwrite the new card.
+    saved.pop("format_version")
     legacy = saved["tools"][0]
     legacy.pop("owner_managed")
     legacy["usage_patterns"] = {"instructions":"older text"}
