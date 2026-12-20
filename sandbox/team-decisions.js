@@ -29,6 +29,31 @@
     list.append(li);
     return li;
   }
+  function ruleVersion(row) {
+    return 'Правило ' + row.rule_address + ' · версия ' + row.rule_version +
+      (row.rule_version < row.current_rule_version ? ' (сейчас ' + row.current_rule_version + ')' : '');
+  }
+  function displayOpinions(data) {
+    if (!Array.isArray(data.agent_opinions)) return;
+    const latest = el('opinions-list'), advice = el('advice-list');
+    latest.replaceChildren();
+    advice.replaceChildren();
+    for (const row of data.agent_opinions) {
+      item(latest, row.author + ' · ' + ruleVersion(row) + ' · ' + row.score + ' из 10. ' + row.reason);
+    }
+    const periods = {once: 'Только для этого просмотра', future: 'Для будущих просмотров в этой области'};
+    for (const row of data.run_opinions) {
+      if (!row.advice) continue;
+      const li = item(advice, row.author + ' · ' + ruleVersion(row) + ' · ' +
+        data.options[row.advice.choice] + '. ' + periods[row.advice.duration] + '.');
+      const detail = document.createElement('p');
+      detail.textContent = row.advice.rationale + ' Когда лучше другой порядок — ' + row.advice.alternative_when;
+      li.append(detail);
+    }
+    el('run-advice').hidden = !advice.childElementCount;
+    el('latest-opinions').hidden = !latest.childElementCount;
+    el('opinions').hidden = !latest.childElementCount && !advice.childElementCount;
+  }
   function display(data) {
     detail = data;
     el('detail').hidden = false;
@@ -54,6 +79,7 @@
     el('vote').hidden = !!data.choice || !!draft;
     el('feedback').hidden = !data.choice;
     el('revoke').hidden = data.duration !== 'future' || !!data.revoked_at;
+    displayOpinions(data);
   }
   async function emit(button, action) {
     button.disabled = true;

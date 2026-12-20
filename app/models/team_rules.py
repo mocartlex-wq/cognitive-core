@@ -59,6 +59,28 @@ class Start(Strict):
     chat_answer: Answer | None = Field(default=None, description="Вариант и срок, явно названные владельцем в чате. Готовит ссылку для подтверждения.")
 
 
+class Advice(Answer):
+    rationale: Annotated[str, Field(min_length=1, max_length=400)]
+    alternative_when: Annotated[str, Field(min_length=1, max_length=400)]
+
+
+class Opinion(Strict):
+    request_id: UUID
+    case_id: UUID
+    run_id: UUID
+    rule_id: UUID
+    rule_version: int = Field(ge=1, strict=True)
+    score: int = Field(ge=1, le=10, strict=True)
+    reason: Annotated[str, Field(min_length=1, max_length=400)]
+    advice: Advice | None = None
+
+    @model_validator(mode="after")
+    def nonzero_request_id(self):
+        if not self.request_id.int:
+            raise ValueError("Нужен ненулевой ID запроса.")
+        return self
+
+
 class Feedback(Strict):
     id: UUID
     rule_id: UUID
