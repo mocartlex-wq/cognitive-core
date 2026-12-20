@@ -14,10 +14,11 @@ Companion to `scripts/restore-from-l4.sh` (M2 PR #120, v1.0 roadmap).
 
 ## What lives in L4 vs what does NOT
 
-L4 snapshots are written by `app/services/consolidator.py::_maybe_snapshot()` once per weekly cycle (or when L3 hash changes & interval exceeded). The blob is:
+L4 snapshots are written by `app/services/consolidator.py::_maybe_snapshot()` when L3 changes or the interval expires. The current blob is:
 
 ```json
 {
+  "format_version": 2,
   "knowledge": [ ...rows from l3_master_knowledge... ],
   "tools":     [ ...rows from l3_tools_registry...   ],
   "hash":      "sha256...",
@@ -30,10 +31,12 @@ L4 snapshots are written by `app/services/consolidator.py::_maybe_snapshot()` on
 | `l3_master_knowledge` (active rows: `effective_to IS NULL`) | `l1_raw_events` (raw events — pg_dump only) |
 | `l3_tools_registry` (active rows) | `l2_daily_buffers` (rolling buffers — pg_dump only) |
 | Per-owner partitioning via path prefix | `agent_states` (per-agent checkpoints) |
-| `snapshot_hash` for change detection | `rooms`, `room_messages`, `agent_rules` |
+| `l3_content_hash` for change detection | `rooms`, `room_messages`, `agent_rules` |
 | | `user_settings`, `agent_keys`, `accounts`, `sessions` |
 | | `l5_audit_log` |
 | | pgvector `embedding` columns (must reindex post-restore) |
+
+The database `snapshot_hash` covers the exact bytes uploaded to object storage. The embedded `hash` and database `l3_content_hash` describe the L3 content for change detection. Strict verification still compares the bytes only against the trusted database digest. Older rows with a full-object digest remain readable. Rows from the older writer with a content-only digest still fail strict verification. The first subsequent write creates a new snapshot for that domain without changing old objects or their metadata.
 
 **Consequence**: full disaster recovery requires *both* `pg_dump` rotated backups (L1/L2/everything-else) **and** L4 snapshots (canonical L3). L4 alone is **not** sufficient.
 

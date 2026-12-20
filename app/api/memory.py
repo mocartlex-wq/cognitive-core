@@ -381,7 +381,7 @@ async def restore_snapshot(snapshot_id: str, request: Request, strict: bool = Tr
                                                      EXCLUDED.owner_user_id)
                         """,
                         UUID(k["id"]), k["domain"], k.get("knowledge_type", "rule"),
-                        json.dumps(k.get("content", {})), k.get("version", 1),
+                        json.dumps(_parse_jsonb(k.get("content", {}))), k.get("version", 1),
                         _parse_ts(k.get("effective_from")),
                         k.get("owner_user_id") or caller_owner,
                     )
