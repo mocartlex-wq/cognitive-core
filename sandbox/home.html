@@ -621,6 +621,17 @@
 </div>
 
 <script>
+function showRoomReturn() {
+  let room;
+  try { room = sessionStorage.getItem('cc_last_room'); } catch { return; }
+  if (!room || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(room)) return;
+  const link = document.createElement('a');
+  link.href = '/chat?room=' + encodeURIComponent(room);
+  link.textContent = 'Вернуться в комнату';
+  document.querySelector('.home-finder').prepend(link);
+}
+showRoomReturn();
+
 async function loadStatus() {
   try {
     const r = await fetch('/health');

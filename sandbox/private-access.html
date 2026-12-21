@@ -6,6 +6,7 @@
 @media(prefers-color-scheme:light){:root{color-scheme:light;--base:#f3f6fa;--paper:white;--txt:#122132;--hint:#43596e;--line:#8494a7;--link:#2059b7}}
 *{box-sizing:border-box}body{margin:0;background:var(--base);color:var(--txt);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
 main{max-width:740px;margin:auto;padding:32px 22px}nav,li,form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-weight:700;color:var(--txt);text-decoration:none}.site-links{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center}
 a{color:var(--link)}p,small{color:var(--hint)}h1{font-size:clamp(28px,5vw,38px);letter-spacing:-.8px;margin-bottom:0}
 h2{font-size:20px}section{padding:20px;background:var(--paper);border-radius:14px;margin-top:22px}
 label{display:block;width:100%}input,button{font:inherit;border-radius:8px;padding:9px 14px;border:1px solid var(--line)}
@@ -14,7 +15,9 @@ form button{color:white;background:#265bb8;border-color:#265bb8}button:disabled{
 ul{margin:0;padding:0}li{overflow-wrap:anywhere;border-top:1px solid var(--line);padding:14px 0}
 :focus-visible{outline:3px solid var(--link);outline-offset:3px}
 </style>
-<main><nav><b>Cognitive Core</b><a href="/chat">В комнату →</a></nav>
+<main><nav aria-label="Cognitive Core"><a class="brand" href="/">Cognitive Core</a><div class="site-links">
+<a href="/">На главную</a><a href="/ui/profile">В кабинет</a>
+<a id="roomBack" href="/chat?view=rooms">К списку комнат</a></div></nav>
 <h1>Доступ по приглашению</h1>
 <p>Самостоятельная регистрация закрыта. Только вы управляете списком.</p>
 <section><form><label for="mail">Почта пользователя</label><input id="mail" type="email" required autocomplete="off" placeholder="name@example.org">
@@ -24,6 +27,13 @@ ul{margin:0;padding:0}li{overflow-wrap:anywhere;border-top:1px solid var(--line)
 <h2 id="count">Кому разрешён вход</h2><ul id="people"></ul>
 </main><script>
 const $=id=>document.getElementById(id), url='/user/private-access';
+let lastRoom='';
+try{lastRoom=sessionStorage.getItem('cc_last_room')||'';}catch(e){}
+const returnRoom=new URLSearchParams(location.search).get('room')||lastRoom;
+if(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(returnRoom)){
+  $('roomBack').href='/chat?room='+encodeURIComponent(returnRoom);
+  $('roomBack').textContent='Вернуться в комнату';
+}
 let busy=false;
 async function show(){
  const response=await fetch(url,{cache:'no-store'});
