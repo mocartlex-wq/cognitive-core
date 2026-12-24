@@ -5,11 +5,21 @@ have `context.coordination_v1=true`; the legacy consultation service ignores
 them. DBOS is a separate execution log, not a competing source of task status.
 The existing shared-memory service remains the source of context and checkpoints.
 
-The browser panel is `/coordination`, served by Core, using the owner's normal
-account cookie. It supports creating tasks, reading current state/history and
-independent acceptance. Agent clients use the same owner-scoped API or native MCP
-tools `coord_task_create/list/get/history/action`. Legacy consultation `completed`
+The browser panel is `/coordination`, served by Core, using the normal account
+cookie. It supports creating tasks, reading current state/history, claiming an
+assigned task, submitting its result and independent acceptance. Agent clients
+use the same owner-scoped API or native MCP tools
+`coord_task_create/list/get/history/action`. Legacy consultation `completed`
 only means a substantive answer arrived; coordinated work requires `verified_done`.
+
+A browser account can be bound to another account's queue through
+`accounts.queue_owner_id`. An unbound account keeps its private queue. A bound
+non-admin has identity `user:<account-uuid>` and can access only tasks assigned to
+that identity or currently being executed by it. List filtering, direct reads,
+history and every action enforce the same restriction, including idempotent
+replays. It cannot create tasks or perform coordinator actions. A bound admin
+keeps coordinator rights. Clearing the binding revokes access on the next request;
+deleting the account invalidates its sessions. Migration `0039` adds the binding.
 
 ## Task protocol
 
@@ -53,12 +63,15 @@ Chat messages are not automatically imported as tasks, and the previous local
    `/usr/local/lib/cognitive-orchestrator.py` before the API rebuild. An absent
    host service is skipped; syntax or restart failure stops rollout.
 3. Alembic `0027` adds columns and an operation ledger. Existing consultation rows
-   are retained. Check migration head, anonymous denial, owner isolation and a
-   small create/claim/submit/review flow after the API becomes healthy.
+   are retained. Migration `0039` adds optional browser queue bindings without
+   changing existing accounts. Check migration head, anonymous denial, owner
+   isolation and a small create/claim/submit/review flow after the API becomes healthy.
 4. Open `/coordination` with the normal account session. Verify history and
-   evidence, including a rejection. Only then connect each client to these MCP
-   tools and register its explicit project/role/session. Do not import or claim
-   tasks already owned by another chat without reconciling ownership.
+   evidence, including a rejection. For a bound executor, verify that another
+   assignee's direct UUID, history and actions return 404 and are absent from the
+   list, then clear the binding and repeat the denial. Only then connect each client
+   to these MCP tools and register its explicit project/role/session. Do not import
+   or claim tasks already owned by another chat without reconciling ownership.
 5. Provision the worker's separate DBOS database/venv/account and existing
    owner-scoped credential outside Git. The unit is a template and is not
    automatically enabled by this release. Start with one allowlisted worktree,
@@ -87,6 +100,9 @@ worker session or workflow version while executions remain can strand recovery.
   retained historical evidence and a concurrent downgrade/create guard.
 - Real HTTP/native-MCP tests use synthetic owners in the explicit test database,
   checking cookie CSRF, anonymous/foreign-owner denial and the complete review flow.
+  The bound-browser test also covers assignee-only list/read/history/actions,
+  claim replay, self-review denial and immediate revocation. The browser runner
+  clicks the actual claim and submit controls and returns the resulting review receipt.
 - Worker crash tests use an opt-in separate `test_*` DBOS database. Run the full
   suite on a fresh PostgreSQL/Redis stack as CI does: legacy claim-flow fixtures
   use fixed agent names and are not repeatable against a previously used database.

@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.models.coordination import Evidence, TaskAction, TaskCreate
-from app.services.task_ledger import transition
+from app.services.task_ledger import task_allowed, transition
 
 NOW = datetime(2026, 11, 15, 12, tzinfo=timezone.utc)
 COORD = {"agent_id": "codex", "session_id": "coordinator"}
@@ -26,6 +26,29 @@ def action(task, verb, actor=WORKER, **kw):
     body = TaskAction(idempotency_key="operation-key-123", session_id=actor["session_id"],
                       expected_version=kw.pop("expected_version", task["version"]), action=verb, **kw)
     return transition(task, body, actor, now=NOW)
+
+
+def test_reassigned_task_hides_previous_worker():
+    task = {"status": "blocked", "assigned_agent_id": "user:new-dot", "worker": {"agent_id": "user:old-dot", "session_id": "old"}}
+
+    assert not task_allowed("user:old-dot", task)
+    assert task_allowed("user:new-dot", task)
+
+
+@pytest.mark.parametrize("assignment", [
+    {"assigned_agent_id": None, "assigned_session_id": None},
+    {"assigned_agent_id": None, "assigned_session_id": "another-session"},
+])
+def test_blocked_task_hides_previous_worker_after_assignment_change(assignment):
+    task = {"status": "blocked", "worker": {"agent_id": "user:old-dot", "session_id": "old"}, **assignment}
+
+    assert not task_allowed("user:old-dot", task)
+
+
+def test_unassigned_task_keeps_current_worker_visible():
+    task = {"status": "running", "assigned_agent_id": None, "worker": {"agent_id": "user:dot", "session_id": "current"}}
+
+    assert task_allowed("user:dot", task)
 
 
 def test_complete_requires_another_session_and_review_evidence(queued):

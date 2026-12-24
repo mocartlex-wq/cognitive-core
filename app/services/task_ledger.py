@@ -37,6 +37,16 @@ def fail(message: str, code: int = 409):
     raise HTTPException(status_code=code, detail=message)
 
 
+def task_allowed(restricted_agent: str | None, task: dict) -> bool:
+    if restricted_agent is None:
+        return True
+    assigned = task.get("assigned_agent_id")
+    if assigned is not None:
+        return assigned == restricted_agent
+    worker = task.get("worker") or {}
+    return task.get("status") == "running" and worker.get("agent_id") == restricted_agent
+
+
 def view(row, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     data = unpack(row["coord_data"])
@@ -165,7 +175,8 @@ async def create_task(pool, owner: str, actor: dict, body: TaskCreate) -> dict:
         return view(row)
 
 
-async def list_tasks(pool, owner: str, project: str | None, limit: int, status: str | None = None, cursor: str | None = None) -> dict:
+async def list_tasks(pool, owner: str, project: str | None, limit: int, status: str | None = None, cursor: str | None = None,
+                     restricted_agent: str | None = None) -> dict:
     timestamp, last_id = None, None
     if cursor:
         try:
@@ -180,7 +191,9 @@ async def list_tasks(pool, owner: str, project: str | None, limit: int, status: 
             AND coord_data IS NOT NULL AND ($2::text IS NULL OR coord_data->>'project'=$2)
             AND ($3::text IS NULL OR status=$3)
             AND ($4::timestamptz IS NULL OR (coord_updated_at,task_id)<($4,$5::uuid))
-            ORDER BY coord_updated_at DESC,task_id DESC LIMIT $6""", UUID(owner), project, status, timestamp, last_id, limit + 1)
+            AND ($6::text IS NULL OR coord_data->>'assigned_agent_id'=$6
+                 OR (coord_data->>'assigned_agent_id' IS NULL AND status='running' AND coord_data->'worker'->>'agent_id'=$6))
+            ORDER BY coord_updated_at DESC,task_id DESC LIMIT $7""", UUID(owner), project, status, timestamp, last_id, restricted_agent, limit + 1)
     more = len(rows) > limit
     page = rows[:limit]
     next_cursor = None
@@ -199,21 +212,26 @@ async def read_task(pool, owner: str, task_id: UUID) -> dict:
     return view(row)
 
 
-async def act(pool, owner: str, task_id: UUID, actor: dict, body: TaskAction, *, account_user: bool = False) -> dict:
+async def act(pool, owner: str, task_id: UUID, actor: dict, body: TaskAction, *, account_user: bool = False,
+              restricted_agent: str | None = None) -> dict:
     digest = fingerprint({"actor": actor, "body": body.model_dump(mode="json")})
     async with pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow("SELECT * FROM orchestrator_tasks WHERE task_id=$1 AND owner_user_id=$2 AND coord_data IS NOT NULL FOR UPDATE", task_id, UUID(owner))
         if not row:
             fail("task_not_found", 404)
+        # Evaluate the lease after acquiring the lock, not at transaction start.
+        # A request waiting behind a slow transaction must not resurrect a lease.
+        db_now = await conn.fetchval("SELECT clock_timestamp()")
+        before = view(row, db_now)
+        if not task_allowed(restricted_agent, before):
+            fail("task_not_found", 404)
+        if body.action == "review" and restricted_agent is not None:
+            fail("independent_session_required: ограниченный исполнитель не принимает результаты", 403)
         receipt = await conn.fetchrow("SELECT request_hash,result FROM coord_task_operations WHERE task_id=$1 AND operation_key=$2", task_id, body.idempotency_key)
         if receipt:
             if receipt["request_hash"] != digest:
                 fail("idempotency_key_reused_with_different_input")
             return unpack(receipt["result"])
-        # Evaluate the lease after acquiring the lock, not at transaction start.
-        # A request waiting behind a slow transaction must not resurrect a lease.
-        db_now = await conn.fetchval("SELECT clock_timestamp()")
-        before = view(row, db_now)
         deps = [UUID(x) for x in before.get("depends_on", [])]
         ready = True
         if body.action == "claim" and deps:
