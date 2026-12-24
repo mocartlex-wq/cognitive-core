@@ -65,6 +65,7 @@ class Session:
     email: str
     display_name: str | None
     is_admin: bool
+    queue_owner_id: str | None
     expires_at: datetime
     last_used_at: datetime
 
@@ -153,7 +154,7 @@ async def verify_session(session_id: str | None) -> Session | None:
         row = await conn.fetchrow(
             """
             SELECT s.session_id, s.user_id::text AS user_id, s.expires_at, s.last_used_at,
-                   a.email, a.display_name, a.is_admin
+                   a.email, a.display_name, a.is_admin, a.queue_owner_id
               FROM sessions s
               JOIN accounts a ON a.user_id = s.user_id
              WHERE s.session_id = $1
@@ -193,6 +194,7 @@ async def verify_session(session_id: str | None) -> Session | None:
         email=row["email"],
         display_name=row["display_name"],
         is_admin=row["is_admin"],
+        queue_owner_id=row["queue_owner_id"],
         expires_at=expires_at,
         last_used_at=now,
     )

@@ -102,7 +102,8 @@ class TestAlembicChainStaysLinear:
         all_revs = {r for _, r, _ in revs}
         downs = {d for _, _, d in revs}
         heads = all_revs - downs
-        assert heads == {"0038"}, f"ожидали единственную голову 0038, получили {heads}"
+        assert heads == {"0039"}, f"ожидали единственную голову 0039, получили {heads}"
+        assert any(rev == "0039" and down == "0038" for _, rev, down in revs)
         assert any(rev == "0036" and down == "0035" for _, rev, down in revs)
         assert any(rev == "0037" and down == "0036" for _, rev, down in revs)
         assert any(rev == "0038" and down == "0037" for _, rev, down in revs)

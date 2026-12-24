@@ -152,6 +152,8 @@
     .evidence-hash { display: block; font-size: 10px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
     .review-meta { font-size: 11px; color: var(--muted); margin-top: 11px; line-height: 1.5; overflow-wrap: anywhere; }
     .review-button { width: 100%; margin-top: 16px; }
+    .execution-actions { display: grid; gap: 10px; }
+    .execution-actions .btn { width: 100%; }
     details.section { padding-bottom: 2px; }
     summary { font-size: 13px; font-weight: 600; cursor: pointer; }
     details > .prose { margin-top: 12px; }
@@ -279,6 +281,7 @@
           <dl class="people"><div><dt>Исполнитель</dt><dd id="detailWorker"></dd></div><div><dt>Координатор</dt><dd id="detailCoordinator"></dd></div></dl>
           <section class="section"><div class="section-title"><h3>Критерий готовности</h3></div><p class="prose" id="detailAcceptance"></p></section>
           <details class="section" id="descriptionSection"><summary>Описание задачи</summary><p class="prose" id="detailDescription"></p></details>
+          <section class="section" id="executionSection" hidden><div class="section-title"><h3>Действие исполнителя</h3></div><p class="help" id="executionHint"></p><div class="execution-actions"><button class="btn btn-primary" id="openClaim" type="button" hidden>Принять задачу в работу</button><button class="btn btn-primary" id="openSubmit" type="button" hidden>Передать результат на проверку</button></div><div class="form-error" id="executionError" role="alert" hidden></div></section>
           <section class="section"><div class="result-track"><div class="section-title"><h3>Результат исполнителя</h3><span class="section-label" id="resultLabel"></span></div><p class="prose" id="detailResult"></p><ul class="evidence-list" id="resultEvidence"></ul></div></section>
           <section class="section"><div class="review-track" id="reviewTrack"><div class="section-title"><h3>Независимая приёмка</h3></div><p class="prose" id="detailReview"></p><ul class="evidence-list" id="reviewEvidence"></ul><p class="review-meta" id="reviewMeta" hidden></p></div><button class="btn btn-primary review-button" id="openReview" type="button" hidden>Проверить результат</button></section>
           <details class="section" id="historySection"><summary>История задачи</summary><p class="history-state" id="historyState"></p><button type="button" class="btn btn-small" id="retryHistory" hidden>Загрузить историю</button><ol class="history" id="historyList"></ol><button type="button" class="btn btn-small history-more" id="moreHistory" hidden>Показать более ранние события</button></details>
@@ -321,6 +324,19 @@
       <div class="dialog-footer"><button type="button" class="btn" data-close="reviewDialog">Отмена</button><button type="submit" class="btn btn-primary" id="reviewSubmit">Принять результат</button></div>
     </form>
   </dialog>
+  <dialog id="submitDialog" aria-labelledby="submitHeading">
+    <form id="submitForm">
+      <div class="dialog-header"><div><h2 id="submitHeading">Результат исполнителя</h2><p id="submitTaskTitle"></p></div><button class="close-button" type="button" data-close="submitDialog" aria-label="Закрыть передачу результата">×</button></div>
+      <div class="dialog-body">
+        <div class="form-error" id="submitError" role="alert" hidden></div>
+        <p class="help">Результат попадёт в ту же задачу и попытку. Независимая приёмка выполняется отдельно.</p>
+        <div class="field"><label for="submitComment">Что сделано</label><textarea id="submitComment" name="detail" required maxlength="4000" placeholder="Результат и выполненная проверка"></textarea></div>
+        <div class="field"><label for="submitUrl">Ссылка на подтверждение</label><input id="submitUrl" name="evidence_uri" type="url" required maxlength="2048" placeholder="https://…"><p class="help">Веб-ссылка на протокол, результат или отчёт.</p></div>
+        <div class="field"><label for="submitEvidenceDescription">Что подтверждает ссылка</label><input id="submitEvidenceDescription" name="evidence_description" required maxlength="1000" placeholder="Например, идентификатор задачи и результат проверки"></div>
+      </div>
+      <div class="dialog-footer"><button type="button" class="btn" data-close="submitDialog">Отмена</button><button type="submit" class="btn btn-primary" id="submitResult">Передать на проверку</button></div>
+    </form>
+  </dialog>
   <div class="toast" id="toast" role="status" hidden></div>
   <script>
     'use strict';
@@ -342,7 +358,8 @@
         listController: null, renderedTask: '', historyKey: '', lastSync: null, limit: 200, nextCursor: null, pagesLoaded: 1,
         historyEvents: [], historyCursor: null, historyPagesLoaded: 1, historyLoading: false, historyRetryMore: false,
         reviewBase: null, reviewDraftTask: null, createReceipt: null, reviewReceipt: null,
-        creating: false, reviewing: false, reviewConflict: false, toastTimer: null
+        executionBase: null, executionDraftTask: null, claimReceipt: null, submitReceipt: null,
+        creating: false, reviewing: false, claiming: false, submitting: false, reviewConflict: false, toastTimer: null
       };
 
       function uuid() {
@@ -417,6 +434,8 @@
         showBanner('Сеанс входа закончился. Войдите в Core в новой вкладке, затем обновите очередь. Введённые данные сохранены в открытых формах.', true);
         $('newTaskButton').disabled = true;
         $('openReview').disabled = true;
+        $('openClaim').disabled = true;
+        $('openSubmit').disabled = true;
       }
       function errorMessage(error) {
         if (error.status === 401) return 'Нужно войти в Core. Ваша форма сохранена. После входа повторите отправку.';
@@ -602,6 +621,12 @@
         text('reviewMeta', review ? 'Проверил ' + actorName(review.actor) + ' • ' + date(review.observed_at, true) : '');
         $('openReview').hidden = task.status !== 'review';
         $('openReview').disabled = state.authRequired;
+        $('executionSection').hidden = !['queued', 'running'].includes(task.status);
+        $('openClaim').hidden = task.status !== 'queued';
+        $('openSubmit').hidden = task.status !== 'running' || expired(task);
+        $('openClaim').disabled = state.authRequired || state.claiming;
+        $('openSubmit').disabled = state.authRequired || state.submitting;
+        text('executionHint', task.status === 'queued' ? 'Принятие создаст одну попытку от имени текущего исполнителя.' : 'Передайте результат и подтверждение в той же попытке. Повтор не создаст дубль.');
         text('technicalId', task.task_id);
         text('technicalVersion', 'Версия ' + task.version + ', попытка ' + (task.attempt_no || 0) + (task.attempt_id ? '\n' + task.attempt_id : ''));
         text('technicalLease', task.lease_until ? date(task.lease_until, true) : 'Нет активного срока');
@@ -609,6 +634,26 @@
         text('technicalDependencies', task.depends_on?.length ? task.depends_on.join('\n') : 'Нет зависимостей');
         if ($('historySection').open) loadHistory();
         syncReviewState();
+      }
+      function clearSelectedTask() {
+        state.selected = null;
+        state.renderedTask = '';
+        state.historyKey = '';
+        state.historySerial++;
+        state.historyEvents = []; state.historyCursor = null; state.historyPagesLoaded = 1;
+        state.historyLoading = false; state.historyRetryMore = false;
+        $('historyList').replaceChildren(); $('historySection').open = false;
+        $('moreHistory').hidden = true; $('retryHistory').hidden = true;
+        text('historyState', 'Выберите доступную задачу, чтобы увидеть её историю.');
+        state.executionBase = null; state.executionDraftTask = null;
+        state.claimReceipt = null; state.submitReceipt = null; state.claiming = false; state.submitting = false;
+        state.reviewBase = null; state.reviewDraftTask = null; state.reviewReceipt = null;
+        state.reviewing = false; state.reviewConflict = false;
+        $('submitDialog').close(); $('reviewDialog').close();
+        $('submitForm').reset(); $('reviewForm').reset();
+        $('executionError').hidden = true; $('submitError').hidden = true; $('reviewError').hidden = true;
+        $('reviewChanged').hidden = true; $('reviewReload').hidden = true;
+        document.body.classList.remove('detail-open');
       }
       function selectTask(task, openMobile = true) {
         const different = state.selected?.task_id !== task.task_id;
@@ -681,15 +726,22 @@
           $('globalBanner').hidden = true;
           $('newTaskButton').disabled = false;
           $('openReview').disabled = false;
+          $('openClaim').disabled = false;
+          $('openSubmit').disabled = false;
           connection('ok', 'Обновлено ' + state.lastSync.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }));
           if (state.selected) {
             const latest = state.tasks.find(task => task.task_id === state.selected.task_id);
             if (latest) state.selected = latest;
             else {
               const selectedId = state.selected.task_id;
-              const latestSelected = await request('/coord/tasks/' + encodeURIComponent(selectedId));
-              if (serial !== state.loadSerial) return;
-              if (state.selected?.task_id === selectedId) state.selected = latestSelected;
+              try {
+                const latestSelected = await request('/coord/tasks/' + encodeURIComponent(selectedId));
+                if (serial !== state.loadSerial) return;
+                if (state.selected?.task_id === selectedId) state.selected = latestSelected;
+              } catch (error) {
+                if (error.status !== 404 || serial !== state.loadSerial) throw error;
+                if (state.selected?.task_id === selectedId) clearSelectedTask();
+              }
             }
           } else if (state.tasks.length) selectTask(state.tasks[0], false);
           renderProjects(); renderFilters(); renderDetail();
@@ -838,6 +890,54 @@
         } catch (error) { text('createError', errorMessage(error)); $('createError').hidden = false; }
         finally { state.creating = false; $('createSubmit').disabled = false; text('createSubmit', 'Создать задачу'); }
       }
+      async function claimTask() {
+        const task = state.selected;
+        if (state.claiming || !task || task.status !== 'queued') return;
+        const payload = { session_id: sessionId, expected_version: task.version, action: 'claim' };
+        state.claiming = true; $('openClaim').disabled = true; text('openClaim', 'Принимаем…'); $('executionError').hidden = true;
+        try {
+          const updated = await request('/coord/tasks/' + encodeURIComponent(task.task_id) + '/actions', { method: 'POST', body: JSON.stringify(receipt('claim', payload)) });
+          if (!updated.task_id || !updated.attempt_id) throw new Error('Подтверждение попытки неполное. Обновите задачу перед повтором.');
+          state.claimReceipt = null;
+          upsertTask(updated);
+          toast('Задача принята. Создана одна попытка исполнителя.');
+          await loadTasks(true);
+        } catch (error) { text('executionError', errorMessage(error)); $('executionError').hidden = false; }
+        finally { state.claiming = false; text('openClaim', 'Принять задачу в работу'); renderDetail(true); }
+      }
+      function openSubmit() {
+        const task = state.selected;
+        if (!task || task.status !== 'running' || !task.attempt_id) return;
+        if (state.executionDraftTask !== task.task_id) { $('submitForm').reset(); state.submitReceipt = null; }
+        state.executionDraftTask = task.task_id;
+        state.executionBase = { task_id: task.task_id, version: task.version, attempt_id: task.attempt_id };
+        text('submitTaskTitle', task.title);
+        $('submitError').hidden = true; $('submitDialog').showModal();
+      }
+      async function submitTask(event) {
+        event.preventDefault();
+        if (state.submitting || !state.executionBase) return;
+        requiredText(['submitComment', 'submitEvidenceDescription']);
+        const uri = safeWebUrl(trimField('submitUrl'));
+        $('submitUrl').setCustomValidity(uri ? '' : 'Укажите полную ссылку http:// или https:// без логина и пароля.');
+        if (!$('submitForm').reportValidity()) return;
+        const payload = {
+          session_id: sessionId, expected_version: state.executionBase.version, action: 'submit',
+          attempt_id: state.executionBase.attempt_id, detail: trimField('submitComment'),
+          evidence: [{ uri, description: trimField('submitEvidenceDescription') }]
+        };
+        state.submitting = true; $('submitResult').disabled = true; text('submitResult', 'Передаём…'); $('submitError').hidden = true;
+        try {
+          const updated = await request('/coord/tasks/' + encodeURIComponent(state.executionBase.task_id) + '/actions', { method: 'POST', body: JSON.stringify(receipt('submit', payload)) });
+          if (!updated.task_id || updated.status !== 'review') throw new Error('Подтверждение результата неполное. Обновите задачу перед повтором.');
+          state.executionBase = null; state.executionDraftTask = null; state.submitReceipt = null;
+          $('submitDialog').close(); $('submitForm').reset();
+          upsertTask(updated);
+          toast('Результат передан на независимую проверку.');
+          await loadTasks(true);
+        } catch (error) { text('submitError', errorMessage(error)); $('submitError').hidden = false; }
+        finally { state.submitting = false; $('submitResult').disabled = false; text('submitResult', 'Передать на проверку'); }
+      }
       function openReview() {
         const task = state.selected;
         if (!task || task.status !== 'review') return;
@@ -927,6 +1027,9 @@
       document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => $(button.dataset.close).close()));
       document.querySelectorAll('input, textarea').forEach(input => input.addEventListener('input', () => input.setCustomValidity('')));
       $('createForm').addEventListener('submit', createTask);
+      $('openClaim').addEventListener('click', claimTask);
+      $('openSubmit').addEventListener('click', openSubmit);
+      $('submitForm').addEventListener('submit', submitTask);
       $('openReview').addEventListener('click', openReview);
       $('reviewForm').addEventListener('submit', reviewTask);
       $('reviewForm').elements.verdict.forEach(input => input.addEventListener('change', updateVerdict));
