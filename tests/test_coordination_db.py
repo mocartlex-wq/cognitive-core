@@ -207,3 +207,91 @@ async def test_rollback_guard_serializes_with_uncommitted_first_task(db):
                 await tx.rollback()
                 operation.cancel()
                 await asyncio.gather(operation, return_exceptions=True)
+
+
+async def test_overview_full_queue_project_scope_and_executor_registry(db, monkeypatch):
+    """242+ cards, full cursor walk, exact project/status counts and linked user scope."""
+    from fastapi import FastAPI, Request
+    from httpx import ASGITransport, AsyncClient
+    from app.api import coord_tasks
+
+    member_id = uuid4()
+    member = "user:" + str(member_id)
+    # Scope fixture only creates the two registration columns used by overview.
+    async with db.acquire() as conn:
+        await conn.execute("CREATE TABLE agent_states (agent_id text, owner_user_id uuid, agent_label text, machine_label text)")
+        await conn.execute("INSERT INTO agent_states VALUES ($1,$2,'Registered worker','Fixture PC'),($1,$3,'FOREIGN LABEL','FOREIGN DEVICE'),('other-worker',$2,'Other','Other PC')",
+                           member, UUID(OWNER), UUID(OTHER))
+
+    projects = {"main": 207, "cadastre": 30, "older-only": 4}
+    for project, count in projects.items():
+        for i in range(count):
+            body = TaskCreate(idempotency_key=uuid4().hex,session_id="coordinator",project=project,
+                              title=f"{project} task {i}",acceptance="accept",next_step="step",
+                              assigned_agent_id=member if i % 2 == 0 else "other-worker",
+                              assigned_session_id=f"fixture-session-{i}")
+            await ledger.create_task(db, OWNER, COORD, body)
+    # Running unassigned card may be visible to its actual worker.
+    extra = await ledger.create_task(db, OWNER, COORD,
+        TaskCreate(idempotency_key=uuid4().hex,session_id="coordinator",project="cadastre",
+                   title="Running fixture",acceptance="accept",next_step="step"))
+    await action(db,extra,"claim",actor={"agent_id":member,"session_id":"active-session"})
+    secret = await ledger.create_task(db, OTHER, COORD,
+        TaskCreate(idempotency_key=uuid4().hex,session_id="coordinator",project="FOREIGN ONLY",
+                   title="FOREIGN CARD",acceptance="accept",next_step="step",assigned_agent_id=member))
+
+    first = await ledger.list_tasks(db,OWNER,None,200,overview=True)
+    assert first["overview"]["total"] == 242 and len(first["tasks"]) == 200 and first["next_cursor"]
+    assert {p["project"]:p["total"] for p in first["overview"]["projects"]} == {**projects,"cadastre":31}
+    assert first["overview"]["statuses"] == {"queued":241,"running":1}
+    second = await ledger.list_tasks(db,OWNER,None,200,cursor=first["next_cursor"],overview=True)
+    all_tasks=first["tasks"]+second["tasks"]
+    assert len({x["task_id"] for x in all_tasks}) == 242 and not second["next_cursor"]
+    assert secret["task_id"] not in {x["task_id"] for x in all_tasks}
+    assert "FOREIGN" not in repr(first["overview"])
+    assert "FOREIGN LABEL" not in repr(all_tasks) and "FOREIGN DEVICE" not in repr(all_tasks)
+    filtered = await ledger.list_tasks(db,OWNER,"older-only",200,overview=True)
+    assert len(filtered["tasks"]) == 4 and filtered["overview"]["total"] == 242
+    assigned = next(x for x in all_tasks if x["assigned_agent_id"] == member)
+    context=assigned["execution_context"]
+    assert context["agent_id"] == member and context["agent_label"] == "Registered worker"
+    assert context["registered_device_label"] == "Fixture PC" and context["session_id"].startswith("fixture-session-")
+    assert context["model"] is None and context["environment"] is None and context["session_link"] is None
+    scoped = await ledger.list_tasks(db,OWNER,None,500,overview=True,restricted_agent=member)
+    expected = sum((n+1)//2 for n in projects.values())+1
+    assert scoped["overview"]["total"] == expected == len(scoped["tasks"])
+    assert {p["project"]:p["total"] for p in scoped["overview"]["projects"]} == {p:(n+1)//2 + (p=="cadastre") for p,n in projects.items()}
+    assert all(ledger.task_allowed(member,t) for t in scoped["tasks"])
+
+    # Exercise actual HTTP identity resolution + request.state scoping with a
+    # minimal FastAPI app; authentication records are test doubles, SQL real.
+    app=FastAPI();app.include_router(coord_tasks.router)
+    async def get_pool():
+        return db
+    async def optional_user(request: Request):
+        auth=request.headers.get("x-test-auth")
+        if auth=="owner":
+            return SimpleNamespace(user_id=UUID(OWNER),queue_owner_id=None,is_admin=False)
+        if auth=="linked":
+            return SimpleNamespace(user_id=member_id,queue_owner_id=UUID(OWNER),is_admin=False)
+        if auth=="other":
+            return SimpleNamespace(user_id=UUID(OTHER),queue_owner_id=None,is_admin=False)
+        return None
+    async def verify(request: Request):
+        if request.headers.get("x-test-auth") != "unbound":
+            raise HTTPException(401,"not authorized")
+        request.state.agent_id="unbound"
+    async def resolve(_request):
+        return None
+    monkeypatch.setattr(coord_tasks,"get_pool",get_pool)
+    monkeypatch.setattr(coord_tasks,"optional_user",optional_user)
+    monkeypatch.setattr(coord_tasks,"verify_api_key",verify)
+    monkeypatch.setattr(coord_tasks,"resolve_owner_user_id",resolve)
+    async with AsyncClient(transport=ASGITransport(app=app),base_url="http://fixture.test") as client:
+        for actor, total in [("owner",242),("linked",expected),("other",1)]:
+            response=await client.get("/coord/tasks",headers={"x-test-auth":actor},params={"overview":"true","limit":200})
+            assert response.status_code == 200
+            assert response.json()["overview"]["total"] == total
+        for actor, status in [("anonymous",401),("unbound",403)]:
+            response=await client.get("/coord/tasks",headers={"x-test-auth":actor},params={"overview":"true"})
+            assert response.status_code == status and "overview" not in response.json()

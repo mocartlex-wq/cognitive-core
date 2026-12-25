@@ -87,7 +87,7 @@
     .filter[aria-pressed="true"] { border-color: #aac7dc; background: var(--paper); color: var(--blue); font-weight: 650; }
     .filter-count { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; background: var(--cc-raised); border-radius: 4px; min-width: 20px; padding: 1px 5px; }
     .filter[aria-pressed="true"] .filter-count { color: var(--blue); background: var(--blue-soft); }
-    .workspace { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(390px, 1fr); gap: 22px; align-items: start; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: 22px; align-items: start; }
     .queue { min-width: 0; }
     .list-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding: 0 2px; }
     .list-heading h2 { font-size: 14px; letter-spacing: 0; }
@@ -123,7 +123,7 @@
     .limit-note { color: var(--amber); font-size: 12px; line-height: 1.5; margin-top: 12px; }
     .detail { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; position: sticky; top: 18px; max-height: calc(100dvh - 36px); overflow-y: auto; scrollbar-gutter: stable; }
     .detail-empty { min-height: 340px; display: flex; align-items: center; justify-content: center; padding: 32px; color: var(--muted); line-height: 1.6; text-align: center; }
-    .detail-content { padding: 23px; }
+    .detail-content { padding: 23px; min-width: 0; }
     .detail-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
     .detail-time { color: var(--muted); font-size: 11px; text-align: right; }
     .detail-title { overflow-wrap: anywhere; }
@@ -152,8 +152,10 @@
     .evidence-hash { display: block; font-size: 10px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
     .review-meta { font-size: 11px; color: var(--muted); margin-top: 11px; line-height: 1.5; overflow-wrap: anywhere; }
     .review-button { width: 100%; margin-top: 16px; }
-    .execution-actions { display: grid; gap: 10px; }
-    .execution-actions .btn { width: 100%; }
+    .execution-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+    .execution-actions .btn { width: 100%; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+    .queue-project-heading { margin: 14px 0 2px; font-size: 15px; overflow-wrap: anywhere; }
+    .queue-status-heading { color: var(--muted); font-size: 12px; margin: 5px 0 1px; overflow-wrap: anywhere; }
     details.section { padding-bottom: 2px; }
     summary { font-size: 13px; font-weight: 600; cursor: pointer; }
     details > .prose { margin-top: 12px; }
@@ -182,7 +184,7 @@
     .close-button:hover { background: var(--page); }
     .dialog-body { padding: 0 26px 23px; display: grid; gap: 16px; }
     .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .help { font-size: 11px; line-height: 1.5; color: var(--muted); }
+    .task-help { display: block; width: auto; height: auto; min-width: 0; max-width: 100%; margin: 0 0 10px; white-space: normal; overflow-wrap: anywhere; font-size: 13px; font-weight: 400; line-height: 1.5; color: var(--muted); }
     .dialog-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 26px; background: var(--cc-canvas); border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; }
     .form-error { font-size: 13px; padding: 12px; border-radius: 8px; background: var(--red-soft); color: var(--red); line-height: 1.5; overflow-wrap: anywhere; }
     .form-error .btn { margin-top: 10px; }
@@ -265,7 +267,7 @@
       <section class="queue" aria-labelledby="queueHeading">
         <div class="list-heading"><h2 id="queueHeading">Работа по задачам</h2><span id="listCount" class="list-count"></span></div>
         <div id="taskList" class="task-list" aria-busy="true"><div class="empty"><strong>Загружаем очередь</strong>Получаем текущее состояние задач.</div></div>
-        <p class="limit-note" id="limitNote" hidden>В очереди есть ещё задачи. Счётчики, поиск и статусы относятся к загруженным задачам.</p>
+        <p class="limit-note" id="limitNote" hidden>В очереди есть ещё задачи. Счётчики учитывают всю доступную очередь; поиск выполняется по загруженным карточкам.</p>
         <button class="btn review-button" type="button" id="loadMoreButton" hidden>Загрузить ещё задачи</button>
       </section>
       <aside class="detail" id="detailPane" aria-label="Детали задачи">
@@ -274,14 +276,14 @@
           <button class="btn btn-quiet mobile-back" type="button" id="backToList">‹ К очереди</button>
           <div class="detail-top"><span class="badge" id="detailStatus"></span><span class="detail-time" id="detailTime"></span></div>
           <h2 class="detail-title" id="detailTitle" tabindex="-1"></h2>
-          <p class="detail-project" id="detailProject"></p>
+          <p class="detail-project" id="detailProject"></p><a id="detailTaskLink" class="detail-project" href="/coordination" hidden>Ссылка на карточку Core</a>
           <div class="detail-next"><h3>Следующий шаг</h3><p class="prose" id="detailNext"></p></div>
           <div class="detail-warning" id="leaseWarning" hidden><strong>Исполнитель давно не подтверждал работу</strong>Срок подтверждения истёк. Перед продолжением нужно сверить состояние попытки и её результат.</div>
           <div class="detail-warning" id="blockerBox" hidden><strong>Что мешает продолжить</strong><span id="detailBlocker"></span></div>
-          <dl class="people"><div><dt>Исполнитель</dt><dd id="detailWorker"></dd></div><div><dt>Координатор</dt><dd id="detailCoordinator"></dd></div></dl>
+          <dl class="people"><div><dt>Исполнитель</dt><dd id="detailWorker"></dd></div><div><dt>Координатор</dt><dd id="detailCoordinator"></dd></div><div><dt>Модель</dt><dd id="detailModel">Не определена</dd></div><div><dt>Окружение / устройство</dt><dd id="detailEnvironment">Не определено</dd></div><div><dt>Переход к рабочему сеансу</dt><dd id="detailSessionLink">Не определён</dd></div></dl>
           <section class="section"><div class="section-title"><h3>Критерий готовности</h3></div><p class="prose" id="detailAcceptance"></p></section>
           <details class="section" id="descriptionSection"><summary>Описание задачи</summary><p class="prose" id="detailDescription"></p></details>
-          <section class="section" id="executionSection" hidden><div class="section-title"><h3>Действие исполнителя</h3></div><p class="help" id="executionHint"></p><div class="execution-actions"><button class="btn btn-primary" id="openClaim" type="button" hidden>Принять задачу в работу</button><button class="btn btn-primary" id="openSubmit" type="button" hidden>Передать результат на проверку</button></div><div class="form-error" id="executionError" role="alert" hidden></div></section>
+          <section class="section" id="executionSection" hidden><div class="section-title"><h3>Действие исполнителя</h3></div><p class="task-help" id="executionHint"></p><div class="execution-actions"><button class="btn btn-primary" id="openClaim" type="button" hidden>Принять задачу в работу</button><button class="btn btn-primary" id="openSubmit" type="button" hidden>Передать результат на проверку</button></div><div class="form-error" id="executionError" role="alert" hidden></div></section>
           <section class="section"><div class="result-track"><div class="section-title"><h3>Результат исполнителя</h3><span class="section-label" id="resultLabel"></span></div><p class="prose" id="detailResult"></p><ul class="evidence-list" id="resultEvidence"></ul></div></section>
           <section class="section"><div class="review-track" id="reviewTrack"><div class="section-title"><h3>Независимая приёмка</h3></div><p class="prose" id="detailReview"></p><ul class="evidence-list" id="reviewEvidence"></ul><p class="review-meta" id="reviewMeta" hidden></p></div><button class="btn btn-primary review-button" id="openReview" type="button" hidden>Проверить результат</button></section>
           <details class="section" id="historySection"><summary>История задачи</summary><p class="history-state" id="historyState"></p><button type="button" class="btn btn-small" id="retryHistory" hidden>Загрузить историю</button><ol class="history" id="historyList"></ol><button type="button" class="btn btn-small history-more" id="moreHistory" hidden>Показать более ранние события</button></details>
@@ -302,7 +304,7 @@
         <div class="field"><label for="createAcceptance">Критерий готовности</label><textarea id="createAcceptance" name="acceptance" required maxlength="6000" placeholder="Какой результат должен увидеть независимый проверяющий"></textarea></div>
         <div class="field"><label for="createNext">Первый шаг</label><textarea id="createNext" name="next_step" required maxlength="2000" placeholder="Конкретное действие, с которого начнётся работа"></textarea></div>
         <div class="field"><label for="createDescription">Контекст <span class="muted">(необязательно)</span></label><textarea id="createDescription" name="description" maxlength="12000" placeholder="Исходные данные, ограничения и ссылки"></textarea></div>
-        <p class="help">Задача появится в общей очереди. Назначение исполнителя само по себе не означает, что работа уже началась.</p>
+        <p class="task-help">Задача появится в общей очереди. Назначение исполнителя само по себе не означает, что работа уже началась.</p>
       </div>
       <div class="dialog-footer"><button type="button" class="btn" data-close="createDialog">Отмена</button><button type="submit" class="btn btn-primary" id="createSubmit">Создать задачу</button></div>
     </form>
@@ -314,10 +316,10 @@
       <div class="dialog-body">
         <div class="form-error" id="reviewError" role="alert" hidden><p id="reviewErrorMessage"></p><button type="button" class="btn btn-small" id="reviewReload" hidden>Обновить данные задачи</button></div>
         <div class="form-notice" id="reviewChanged" hidden>Состояние задачи обновилось. Перечитайте его перед отправкой приёмки. Ваш ввод сохранён.</div>
-        <p class="help">Проверьте результат по критерию готовности. Ссылка ниже должна подтверждать вашу проверку.</p>
+        <p class="task-help">Проверьте результат по критерию готовности. Ссылка ниже должна подтверждать вашу проверку.</p>
         <fieldset class="verdicts"><legend>Решение</legend><div class="verdict-options"><label class="verdict-choice"><input type="radio" name="verdict" value="approve" checked><span><strong>Принять</strong><small>Результат проверен</small></span></label><label class="verdict-choice"><input type="radio" name="verdict" value="reject"><span><strong>На доработку</strong><small>Есть замечания</small></span></label></div></fieldset>
         <div class="field"><label for="reviewComment">Комментарий к проверке</label><textarea id="reviewComment" name="detail" required maxlength="4000" placeholder="Что вы проверили и почему принимаете результат или возвращаете его"></textarea></div>
-        <div class="field"><label for="reviewUrl">Ссылка на подтверждение проверки</label><input id="reviewUrl" name="evidence_uri" type="url" required maxlength="2048" placeholder="https://…"><p class="help">Веб-ссылка на протокол, проверенный результат или отчёт.</p></div>
+        <div class="field"><label for="reviewUrl">Ссылка на подтверждение проверки</label><input id="reviewUrl" name="evidence_uri" type="url" required maxlength="2048" placeholder="https://…"><p class="task-help">Веб-ссылка на протокол, проверенный результат или отчёт.</p></div>
         <div class="field"><label for="reviewEvidenceDescription">Что подтверждает ссылка</label><input id="reviewEvidenceDescription" name="evidence_description" required maxlength="1000" placeholder="Например, результаты повторного запуска и сравнения"></div>
         <div class="field" id="reviewNextField" hidden><label for="reviewNext">Следующий шаг после замечаний</label><textarea id="reviewNext" name="next_step" maxlength="2000" placeholder="Что исправить перед повторной проверкой"></textarea></div>
       </div>
@@ -329,9 +331,9 @@
       <div class="dialog-header"><div><h2 id="submitHeading">Результат исполнителя</h2><p id="submitTaskTitle"></p></div><button class="close-button" type="button" data-close="submitDialog" aria-label="Закрыть передачу результата">×</button></div>
       <div class="dialog-body">
         <div class="form-error" id="submitError" role="alert" hidden></div>
-        <p class="help">Результат попадёт в ту же задачу и попытку. Независимая приёмка выполняется отдельно.</p>
+        <p class="task-help">Результат попадёт в ту же задачу и попытку. Независимая приёмка выполняется отдельно.</p>
         <div class="field"><label for="submitComment">Что сделано</label><textarea id="submitComment" name="detail" required maxlength="4000" placeholder="Результат и выполненная проверка"></textarea></div>
-        <div class="field"><label for="submitUrl">Ссылка на подтверждение</label><input id="submitUrl" name="evidence_uri" type="url" required maxlength="2048" placeholder="https://…"><p class="help">Веб-ссылка на протокол, результат или отчёт.</p></div>
+        <div class="field"><label for="submitUrl">Ссылка на подтверждение</label><input id="submitUrl" name="evidence_uri" type="url" required maxlength="2048" placeholder="https://…"><p class="task-help">Веб-ссылка на протокол, результат или отчёт.</p></div>
         <div class="field"><label for="submitEvidenceDescription">Что подтверждает ссылка</label><input id="submitEvidenceDescription" name="evidence_description" required maxlength="1000" placeholder="Например, идентификатор задачи и результат проверки"></div>
       </div>
       <div class="dialog-footer"><button type="button" class="btn" data-close="submitDialog">Отмена</button><button type="submit" class="btn btn-primary" id="submitResult">Передать на проверку</button></div>
@@ -353,7 +355,7 @@
         cancel: 'Задача отменена', assign: 'Исполнитель назначен'
       };
       const state = {
-        tasks: [], selected: null, status: '', query: '', project: '', projects: new Set(),
+        tasks: [], selected: null, status: '', query: '', project: '', overview: null, requestedTask: requestedTaskId(),
         hasLoaded: false, loading: false, authRequired: false, loadSerial: 0, historySerial: 0,
         listController: null, renderedTask: '', historyKey: '', lastSync: null, limit: 200, nextCursor: null, pagesLoaded: 1,
         historyEvents: [], historyCursor: null, historyPagesLoaded: 1, historyLoading: false, historyRetryMore: false,
@@ -361,6 +363,12 @@
         executionBase: null, executionDraftTask: null, claimReceipt: null, submitReceipt: null,
         creating: false, reviewing: false, claiming: false, submitting: false, reviewConflict: false, toastTimer: null
       };
+
+      function requestedTaskId() {
+        if (typeof location === 'undefined') return null;
+        const id = new URLSearchParams(location.search).get('task');
+        return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+      }
 
       function uuid() {
         if (crypto.randomUUID) return crypto.randomUUID();
@@ -429,9 +437,17 @@
         $('loginLink').hidden = !auth;
         connection('error', auth ? 'Нужен вход' : 'Нет свежих данных');
       }
+      function discardVisibleScope() {
+        state.tasks = []; state.overview = null; state.project = ''; state.status = ''; state.query = '';
+        state.hasLoaded = false; state.nextCursor = null; state.pagesLoaded = 1;
+        $('search').value = '';
+        clearSelectedTask();
+        renderProjects(); renderFilters(); renderList(); renderDetail();
+      }
       function authRequired() {
         state.authRequired = true;
-        showBanner('Сеанс входа закончился. Войдите в Core в новой вкладке, затем обновите очередь. Введённые данные сохранены в открытых формах.', true);
+        discardVisibleScope();
+        showBanner('Сеанс входа закончился. Данные прежней очереди скрыты. Войдите в Core в новой вкладке и обновите очередь.', true);
         $('newTaskButton').disabled = true;
         $('openReview').disabled = true;
         $('openClaim').disabled = true;
@@ -474,16 +490,22 @@
           throw error;
         } finally { if (timer) clearTimeout(timer); }
       }
+      function scopedOverview() {
+        if (!state.overview) return null;
+        return state.project ? state.overview.projects.find(p => p.project === state.project) || {total: 0, statuses: {}} : state.overview;
+      }
       function renderFilters() {
         const counts = Object.fromEntries(Object.keys(statuses).map(key => [key, 0]));
-        state.tasks.forEach(task => { if (counts[task.status] !== undefined) counts[task.status]++; });
+        const scoped = scopedOverview();
+        if (scoped) Object.keys(counts).forEach(key => { counts[key] = scoped.statuses[key] || 0; });
+        else state.tasks.forEach(task => { if (counts[task.status] !== undefined) counts[task.status]++; });
         const fragment = document.createDocumentFragment();
         [['', 'Все'], ...Object.entries(statuses)].forEach(([key, label]) => {
           const button = node('button', 'filter');
           button.type = 'button';
           button.dataset.status = key;
           button.setAttribute('aria-pressed', String(state.status === key));
-          button.append(node('span', '', label), node('span', 'filter-count', key ? counts[key] : state.tasks.length));
+          button.append(node('span', '', label), node('span', 'filter-count', key ? counts[key] : (scoped?.total ?? state.tasks.length)));
           button.addEventListener('click', () => { state.status = key; renderFilters(); renderList(); });
           fragment.append(button);
         });
@@ -493,14 +515,21 @@
         if (focusKey !== null) Array.from($('filters').children).find(button => button.dataset.status === focusKey)?.focus({ preventScroll: true });
       }
       function renderProjects() {
-        state.tasks.forEach(task => { if (task.project) state.projects.add(task.project); });
-        if (state.project) state.projects.add(state.project);
-        const list = Array.from(state.projects).sort((a, b) => a.localeCompare(b, 'ru'));
-        const currentOptions = Array.from($('projectFilter').options).slice(1).map(option => option.value);
-        if (JSON.stringify(list) === JSON.stringify(currentOptions)) return;
-        $('projectFilter').replaceChildren(new Option('Все проекты', ''), ...list.map(project => new Option(project, project)));
+        const local = new Map();
+        state.tasks.forEach(task => { if (task.project) local.set(task.project, (local.get(task.project) || 0) + 1); });
+        const catalog = state.overview ? state.overview.projects.map(p => [p.project,p.total]) : Array.from(local.entries());
+        if (!state.overview && state.project && !catalog.some(([project]) => project === state.project)) catalog.push([state.project,0]);
+        catalog.sort((a,b) => a[0].localeCompare(b[0], 'ru'));
+        const options = [new Option('Все проекты' + (state.overview ? ' (' + state.overview.total + ')' : ''), ''),
+          ...catalog.map(([project,count]) => new Option(project + ' (' + count + ')', project))];
+        const previous = Array.from($('projectFilter').options).map(option => [option.value, option.text]);
+        if (JSON.stringify(options.map(option => [option.value, option.text])) === JSON.stringify(previous)) {
+          $('projectFilter').value = state.project;
+          return;
+        }
+        $('projectFilter').replaceChildren(...options);
         $('projectFilter').value = state.project;
-        $('projectOptions').replaceChildren(...list.map(project => new Option(project, project)));
+        $('projectOptions').replaceChildren(...catalog.map(([project]) => new Option(project, project)));
       }
       function visibleTasks() {
         const query = state.query.trim().toLocaleLowerCase('ru');
@@ -512,7 +541,12 @@
       }
       function renderList() {
         const tasks = visibleTasks();
-        text('listCount', state.hasLoaded ? tasks.length + ' из ' + state.tasks.length + ' загруженных' : '');
+        const scoped = scopedOverview();
+        const expected = state.status ? scoped?.statuses[state.status] || 0 : scoped?.total;
+        const fullCount = scoped ? expected : state.tasks.length;
+        const partial = !!state.nextCursor;
+        text('listCount', state.hasLoaded ? tasks.length + ' из ' + fullCount +
+             (partial && !scoped ? ' загруженных' : ' доступных') + (state.query ? ' · поиск' : '') : '');
         $('taskList').setAttribute('aria-busy', String(state.loading));
         $('limitNote').hidden = !state.hasLoaded || !state.nextCursor;
         $('loadMoreButton').hidden = !state.nextCursor;
@@ -533,7 +567,18 @@
           }
           fragment.append(empty);
         }
-        tasks.forEach(task => {
+        const groups = new Map();
+        for (const task of tasks) {
+          if (!groups.has(task.project)) groups.set(task.project, new Map());
+          const byStatus = groups.get(task.project);
+          if (!byStatus.has(task.status)) byStatus.set(task.status, []);
+          byStatus.get(task.status).push(task);
+        }
+        for (const [project, byStatus] of groups) {
+          if (!state.project) fragment.append(node('h3', 'queue-project-heading', project));
+          for (const [status, cards] of byStatus) {
+            if (!state.status) fragment.append(node('h4', 'queue-status-heading', statuses[status] || status));
+            for (const task of cards) {
           const card = node('button', 'task-card');
           card.type = 'button';
           card.dataset.taskId = task.task_id;
@@ -550,10 +595,17 @@
           });
           card.append(top, node('span', 'card-title', task.title), next);
           if (expired(task)) card.append(node('span', 'card-warning', 'Истёк срок подтверждения исполнителя'));
-          card.append(stages, node('span', 'card-worker', 'Исполнитель: ' + (task.worker ? actorName(task.worker) : task.assigned_agent_id || 'не назначен')));
+          const actor = task.worker ? actorName(task.worker) : task.assigned_agent_id || 'не назначен';
+          const context = task.execution_context;
+          card.append(stages, node('span', 'card-worker', 'Исполнитель: ' + actor +
+            (context?.agent_label ? ' · ' + context.agent_label : '')));
+          card.append(node('span', 'card-worker', 'Модель: не определена · Окружение: ' +
+            (context?.registered_device_label ? context.registered_device_label + ' (реестр устройства)' : 'не определено')));
           card.addEventListener('click', () => selectTask(task));
           fragment.append(card);
-        });
+            }
+          }
+        }
         const focusId = document.activeElement?.closest('.task-card')?.dataset.taskId;
         $('taskList').replaceChildren(fragment);
         if (focusId) Array.from($('taskList').children).find(card => card.dataset.taskId === focusId)?.focus({ preventScroll: true });
@@ -585,6 +637,9 @@
         const task = state.selected;
         $('detailEmpty').hidden = !!task;
         $('detailContent').hidden = !task;
+        const taskLink = $("detailTaskLink");
+        taskLink.hidden = !task;
+        taskLink.href = task ? "/coordination?task=" + encodeURIComponent(task.task_id) : "/coordination";
         if (!task) return;
         const key = JSON.stringify(task) + ':' + Boolean(expired(task));
         if (key === state.renderedTask && !force) return;
@@ -603,7 +658,14 @@
         $('leaseWarning').hidden = !expired(task);
         $('blockerBox').hidden = !task.blocker;
         text('detailBlocker', task.blocker);
-        renderActor('detailWorker', task.worker, task.assigned_agent_id);
+        renderActor('detailWorker', task.worker || (task.assigned_agent_id ? {agent_id: task.assigned_agent_id, session_id: task.assigned_session_id} : null), task.assigned_agent_id);
+        const context = task.execution_context;
+        if (context?.agent_label) $('detailWorker').append(node('span', 'session', 'Имя в реестре: ' + context.agent_label));
+        text('detailModel', 'Не определена');
+        text('detailEnvironment', context?.registered_device_label
+          ? context.registered_device_label + ' · устройство из реестра; среда сеанса не определена'
+          : 'Не определено');
+        text('detailSessionLink', 'Не определён (нет подтверждённой привязки сеанса)');
         renderActor('detailCoordinator', task.coordinator);
         text('resultLabel', task.result ? 'Передан' : 'Ожидается');
         text('detailResult', task.result || 'Исполнитель ещё не передал результат.');
@@ -702,23 +764,44 @@
           const collected = more ? state.tasks.slice() : [];
           let cursor = more ? state.nextCursor : null;
           let pageCount = more ? state.pagesLoaded : 0;
-          const targetPages = more ? 1 : state.pagesLoaded;
+          const targetPages = more ? 1 : Math.max(20, state.pagesLoaded);
+          let overview = more ? state.overview : null;
+          const cursors = new Set(cursor ? [cursor] : []);
           for (let page = 0; page < targetPages; page++) {
-            const params = new URLSearchParams({ limit: '200' });
+            const params = new URLSearchParams({ limit: '500', overview: 'true' });
             if (state.project) params.set('project', state.project);
             if (cursor) params.set('cursor', cursor);
             const data = await request('/coord/tasks?' + params, { signal: controller.signal });
             if (serial !== state.loadSerial) return;
             if (!Array.isArray(data.tasks) || data.tasks.some(task => !task || typeof task.task_id !== 'string' || typeof task.version !== 'number')) throw new Error('Core вернул неполную очередь. Обновите данные позже.');
             collected.push(...data.tasks);
-            state.limit = Number(data.limit) || 200;
+            state.limit = Number(data.limit) || 500;
+            if (data.overview) {
+              if (!Array.isArray(data.overview.projects) || !Number.isInteger(data.overview.total) || !data.overview.statuses)
+                throw new Error('Core вернул неполные счётчики очереди.');
+              overview = data.overview;
+              if (state.project && !overview.projects.some(p => p.project === state.project)) {
+                // A scope/account can change while this tab is open. Do not
+                // preserve an inaccessible project's name or previous cards.
+                discardVisibleScope();
+                return loadTasks(true);
+              }
+            }
             cursor = typeof data.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null;
+            if (cursor && cursors.has(cursor)) throw new Error('Core повторил курсор очереди. Обновите данные позже.');
+            if (cursor) cursors.add(cursor);
             pageCount++;
             if (!cursor) break;
           }
           const current = new Map(state.tasks.map(task => [task.task_id, task]));
-          state.tasks = Array.from(new Map(collected.map(task => [task.task_id, current.get(task.task_id)?.version > task.version ? current.get(task.task_id) : task])).values());
+          const unique = new Map();
+          for (const task of collected) {
+            const previous = unique.get(task.task_id) || current.get(task.task_id);
+            unique.set(task.task_id, previous?.version > task.version ? previous : task);
+          }
+          state.tasks = Array.from(unique.values());
           state.nextCursor = cursor;
+          state.overview = overview;
           state.pagesLoaded = pageCount;
           state.hasLoaded = true;
           state.lastSync = new Date();
@@ -743,11 +826,27 @@
                 if (state.selected?.task_id === selectedId) clearSelectedTask();
               }
             }
+          } else if (state.requestedTask) {
+            const id = state.requestedTask;
+            state.requestedTask = null;
+            const selected = state.tasks.find(task => task.task_id === id);
+            if (selected) selectTask(selected, false);
+            else {
+              try {
+                const exact = await request('/coord/tasks/' + encodeURIComponent(id));
+                if (serial !== state.loadSerial) return;
+                selectTask(exact, false);
+              } catch (error) {
+                if (error.status !== 404 || serial !== state.loadSerial) throw error;
+                showBanner('Задача не найдена или больше недоступна. Выберите доступную карточку.');
+              }
+            }
           } else if (state.tasks.length) selectTask(state.tasks[0], false);
           renderProjects(); renderFilters(); renderDetail();
           syncReviewState();
         } catch (error) {
           if (serial !== state.loadSerial) return;
+          if (error.status === 403) discardVisibleScope();
           if (error.status !== 401) showBanner(errorMessage(error) + (state.hasLoaded ? ' На экране остаются последние полученные данные.' : ''));
         } finally {
           clearTimeout(timer);
