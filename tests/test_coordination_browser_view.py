@@ -1,9 +1,8 @@
 """Actual Chromium layout + pagination on synthetic intercepted responses."""
-import json
 import mimetypes
 import os
 from pathlib import Path
-from urllib.parse import parse_qs,urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 import pytest

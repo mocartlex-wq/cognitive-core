@@ -213,6 +213,7 @@ async def test_overview_full_queue_project_scope_and_executor_registry(db, monke
     """242+ cards, full cursor walk, exact project/status counts and linked user scope."""
     from fastapi import FastAPI, Request
     from httpx import ASGITransport, AsyncClient
+
     from app.api import coord_tasks
 
     member_id = uuid4()
@@ -265,7 +266,8 @@ async def test_overview_full_queue_project_scope_and_executor_registry(db, monke
 
     # Exercise actual HTTP identity resolution + request.state scoping with a
     # minimal FastAPI app; authentication records are test doubles, SQL real.
-    app=FastAPI();app.include_router(coord_tasks.router)
+    app = FastAPI()
+    app.include_router(coord_tasks.router)
     async def get_pool():
         return db
     async def optional_user(request: Request):
