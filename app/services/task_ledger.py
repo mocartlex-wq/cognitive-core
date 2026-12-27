@@ -175,8 +175,45 @@ async def create_task(pool, owner: str, actor: dict, body: TaskCreate) -> dict:
         return view(row)
 
 
+# One owner/restriction predicate for both the actual list and its overview.
+# A count never has broader visibility than a card.
+_TASK_SCOPE_SQL = """owner_user_id=$1 AND coord_data IS NOT NULL
+    AND ($2::text IS NULL OR coord_data->>'assigned_agent_id'=$2
+         OR (coord_data->>'assigned_agent_id' IS NULL AND status='running'
+             AND coord_data->'worker'->>'agent_id'=$2))"""
+
+
+def _executor_identity(task: dict) -> tuple[str | None, str | None]:
+    worker = task.get("worker") or {}
+    if worker.get("agent_id"):
+        return worker["agent_id"], worker.get("session_id")
+    return task.get("assigned_agent_id"), task.get("assigned_session_id")
+
+
+async def _page_execution_context(conn, owner: str, tasks: list[dict], restricted_agent: str | None) -> None:
+    # Registered labels are scoped to this owner and exact agent_id; never
+    # infer model/runtime from a generic ID or a caller-supplied session string.
+    identities = {_executor_identity(t)[0] for t in tasks}
+    identities = {a for a in identities if a and (restricted_agent is None or a == restricted_agent)}
+    registry = {}
+    if identities:
+        records = await conn.fetch("""SELECT agent_id,agent_label,machine_label
+            FROM agent_states WHERE owner_user_id=$1 AND agent_id=ANY($2::text[])""",
+            UUID(owner), sorted(identities))
+        registry = {r["agent_id"]: r for r in records}
+    for task in tasks:
+        agent_id, session_id = _executor_identity(task)
+        entry = registry.get(agent_id)
+        task["execution_context"] = {
+            "agent_id": agent_id, "session_id": session_id,
+            "agent_label": entry["agent_label"] if entry else None,
+            "registered_device_label": entry["machine_label"] if entry else None,
+            "registry_source": "agent_states" if entry else None,
+            "model": None, "environment": None, "session_link": None,
+        }
+
 async def list_tasks(pool, owner: str, project: str | None, limit: int, status: str | None = None, cursor: str | None = None,
-                     restricted_agent: str | None = None) -> dict:
+                     restricted_agent: str | None = None, *, overview: bool = False) -> dict:
     timestamp, last_id = None, None
     if cursor:
         try:
@@ -186,23 +223,43 @@ async def list_tasks(pool, owner: str, project: str | None, limit: int, status: 
                 raise ValueError("timezone required")
         except (ValueError, TypeError, IndexError, KeyError, UnicodeError):
             fail("invalid_cursor", 422)
-    async with pool.acquire() as conn:
-        rows = await conn.fetch("""SELECT * FROM orchestrator_tasks WHERE owner_user_id=$1
-            AND coord_data IS NOT NULL AND ($2::text IS NULL OR coord_data->>'project'=$2)
-            AND ($3::text IS NULL OR status=$3)
-            AND ($4::timestamptz IS NULL OR (coord_updated_at,task_id)<($4,$5::uuid))
-            AND ($6::text IS NULL OR coord_data->>'assigned_agent_id'=$6
-                 OR (coord_data->>'assigned_agent_id' IS NULL AND status='running' AND coord_data->'worker'->>'agent_id'=$6))
-            ORDER BY coord_updated_at DESC,task_id DESC LIMIT $7""", UUID(owner), project, status, timestamp, last_id, restricted_agent, limit + 1)
-    more = len(rows) > limit
-    page = rows[:limit]
-    next_cursor = None
-    if more:
-        last = page[-1]
-        next_cursor = base64.urlsafe_b64encode(json.dumps([last["coord_updated_at"].isoformat(), str(last["task_id"])]).encode()).decode()
-    return {"tasks": [view(r) for r in page], "next_cursor": next_cursor,
-            "source": "cognitive_core.orchestrator_tasks", "limit": limit}
-
+    async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
+        rows = await conn.fetch(f"""SELECT * FROM orchestrator_tasks WHERE {_TASK_SCOPE_SQL}
+            AND ($3::text IS NULL OR coord_data->>'project'=$3)
+            AND ($4::text IS NULL OR status=$4)
+            AND ($5::timestamptz IS NULL OR (coord_updated_at,task_id)<($5,$6::uuid))
+            ORDER BY coord_updated_at DESC,task_id DESC LIMIT $7""",
+            UUID(owner), restricted_agent, project, status, timestamp, last_id, limit + 1)
+        more = len(rows) > limit
+        page = rows[:limit]
+        tasks = [view(r) for r in page]
+        if overview:
+            await _page_execution_context(conn, owner, tasks, restricted_agent)
+        result = {"tasks": tasks, "next_cursor": None,
+                  "source": "cognitive_core.orchestrator_tasks", "limit": limit}
+        if more:
+            last = page[-1]
+            result["next_cursor"] = base64.urlsafe_b64encode(
+                json.dumps([last["coord_updated_at"].isoformat(), str(last["task_id"])]).encode()).decode()
+        # Whole visible queue summary: intentionally independent of the selected
+        # project/status/cursor, so filters represent older tasks too.
+        if overview and not cursor:
+            grouped = await conn.fetch(f"""SELECT coord_data->>'project' AS project,status,count(*) AS count
+                FROM orchestrator_tasks WHERE {_TASK_SCOPE_SQL}
+                GROUP BY coord_data->>'project',status ORDER BY project,status""",
+                UUID(owner), restricted_agent)
+            projects: dict[str, dict] = {}
+            totals: dict[str, int] = {}
+            for row in grouped:
+                counts = projects.setdefault(row["project"], {})
+                counts[row["status"]] = row["count"]
+                totals[row["status"]] = totals.get(row["status"], 0) + row["count"]
+            result["overview"] = {
+                "total": sum(totals.values()), "statuses": totals,
+                "projects": [{"project": p, "total": sum(c.values()), "statuses": c}
+                             for p, c in projects.items()],
+            }
+        return result
 
 async def read_task(pool, owner: str, task_id: UUID) -> dict:
     async with pool.acquire() as conn:

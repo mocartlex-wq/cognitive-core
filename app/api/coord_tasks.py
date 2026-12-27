@@ -45,9 +45,9 @@ async def identity(request: Request) -> tuple[str, str, bool]:
 @router.get("")
 async def tasks(request: Request, project: str | None = Query(None, max_length=160), limit: int = Query(200, ge=1, le=500),
                 status: str | None = Query(None, pattern="^(queued|running|blocked|review|verified_done|failed|cancelled)$"),
-                cursor: str | None = Query(None, max_length=1000)):
+                cursor: str | None = Query(None, max_length=1000), overview: bool = Query(False)):
     owner, _, _ = await identity(request)
-    return await task_ledger.list_tasks(await get_pool(), owner, project, limit, status, cursor, restricted_agent(request))
+    return await task_ledger.list_tasks(await get_pool(), owner, project, limit, status, cursor, restricted_agent(request), overview=overview)
 
 
 @router.post("", status_code=201)

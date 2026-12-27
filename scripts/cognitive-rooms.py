@@ -1999,6 +1999,7 @@ def _ui_top_nav(active=""):
         # ассистента и «Комнаты». Страница доступна по прямой ссылке /ui/team.
         ("/ui", "Комнаты", "rooms"),
         ("/ui/memory", "Память", "memory"),
+        ("/coordination", "Задачи", "coordination"),
         ("/ui/shared-tools", "Инструменты", "tools"),
         ("/ui/profile", "Профиль", "profile"),
         ("/sandbox", "API", "api"),

@@ -263,6 +263,7 @@ _TOPNAV_ITEMS = (
     # Страница /ui/team остаётся доступной по прямой ссылке.
     ("/ui", "Комнаты", "rooms"),
     ("/ui/memory", "Память", "memory"),
+    ("/coordination", "Задачи", "coordination"),
     ("/ui/shared-tools", "Инструменты", "tools"),
     ("/ui/profile", "Профиль", "profile"),
     ("/sandbox", "API", "api"),
@@ -275,6 +276,7 @@ _PAGE_ACTIVE = {
     "webchat.html": "chat",
     "profile.html": "profile",
     "memory.html": "memory",
+    "coordination.html": "coordination",
     "shared-tools.html": "tools",
 }
 
