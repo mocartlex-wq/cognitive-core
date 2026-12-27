@@ -137,3 +137,115 @@ def test_project_pagination_and_running_layout():
             assert not errors,errors
         finally:
             browser.close()
+
+
+def _mobile_deep_link_fixture(page, *, denied_status=None):
+    """Small synthetic route fixture: the second card is available only by exact GET."""
+    listed = {"task_id": str(UUID(int=1001)), "project": "fixture", "title": "Listed task",
+        "status": "queued", "version": 1, "updated_at": "2026-01-01T10:00:00+00:00",
+        "description": "Fixture", "acceptance": "Check", "next_step": "Work"}
+    exact = {**listed, "task_id": str(UUID(int=1002)), "title": "Exact task"}
+    html = (SANDBOX / "coordination.html").read_text(encoding="utf-8")
+    requests = []
+
+    def serve(route):
+        path = urlsplit(route.request.url)
+        if path.hostname != "fixture.test":
+            return route.abort()
+        if path.path == "/coordination":
+            return route.fulfill(status=200, content_type="text/html; charset=utf-8", body=html)
+        if path.path.startswith("/static/"):
+            filename = (SANDBOX / path.path.removeprefix("/static/")).resolve()
+            if filename.is_relative_to(SANDBOX.resolve()) and filename.is_file():
+                return route.fulfill(status=200, content_type=mimetypes.guess_type(str(filename))[0] or "application/octet-stream", body=filename.read_bytes())
+        if path.path == "/coord/tasks":
+            return route.fulfill(json={"tasks": [listed], "limit": 500, "next_cursor": None,
+                "overview": {"total": 1, "statuses": {"queued": 1}, "projects": [{"project": "fixture", "total": 1, "statuses": {"queued": 1}}]}})
+        if path.path.startswith("/coord/tasks/"):
+            requests.append(path.path)
+            if denied_status is not None:
+                return route.fulfill(status=denied_status, json={"detail": "fixture denial"})
+            if path.path == f"/coord/tasks/{exact['task_id']}":
+                return route.fulfill(json=exact)
+            return route.fulfill(status=404, json={"detail": "fixture not found"})
+        return route.fulfill(status=404, json={"detail": "fixture"})
+
+    page.route("**/*", serve)
+    return listed, exact, requests
+
+
+@pytest.mark.parametrize("route_kind", ["listed", "exact"])
+def test_mobile_direct_link_opens_details_and_back_stays_in_queue(route_kind):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(headless=True, executable_path=os.getenv("COGCORE_BROWSER_EXECUTABLE"))
+        except playwright.Error as error:
+            if not os.getenv("COGCORE_BROWSER_EXECUTABLE") and "Executable doesn" in str(error):
+                pytest.skip("Chromium executable unavailable")
+            raise
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            listed, exact, requests = _mobile_deep_link_fixture(page)
+            task = listed if route_kind == "listed" else exact
+            page.goto("http://fixture.test/coordination?task=" + task["task_id"])
+            playwright.expect(page.locator("#detailTitle")).to_have_text(task["title"], use_inner_text=True)
+            # Title text alone isn't enough: narrow CSS must expose the details.
+            assert page.locator("#detailContent").is_visible()
+            assert page.locator("#detailPane").is_visible()
+            assert page.locator(".queue").is_hidden()
+            assert page.locator("#detailTitle").evaluate("el => document.activeElement === el")
+            assert (f"/coord/tasks/{task['task_id']}" in requests) == (route_kind == "exact")
+            page.locator("#backToList").click()
+            assert page.locator(".queue").is_visible()
+            assert page.locator("#detailPane").is_hidden()
+            page.locator("#refreshButton").click()
+            playwright.expect(page.locator("#refreshButton")).to_be_enabled()
+            assert page.locator(".queue").is_visible() and page.locator("#detailPane").is_hidden()
+            # CSS desktop split remains usable for a fresh direct link.
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.goto("http://fixture.test/coordination?task=" + task["task_id"])
+            playwright.expect(page.locator("#detailTitle")).to_have_text(task["title"], use_inner_text=True)
+            assert page.locator("#detailPane").is_visible() and page.locator(".queue").is_visible()
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("denied_status", [None, 404, 403, 401], ids=["invalid-id", "not-found", "forbidden", "expired"])
+def test_mobile_direct_link_invalid_or_denied_never_opens_details(denied_status):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(headless=True, executable_path=os.getenv("COGCORE_BROWSER_EXECUTABLE"))
+        except playwright.Error as error:
+            if not os.getenv("COGCORE_BROWSER_EXECUTABLE") and "Executable doesn" in str(error):
+                pytest.skip("Chromium executable unavailable")
+            raise
+        try:
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            _, exact, requests = _mobile_deep_link_fixture(page, denied_status=denied_status)
+            task_id = "not-a-uuid" if denied_status is None else exact["task_id"]
+            page.goto("http://fixture.test/coordination?task=" + task_id)
+            playwright.expect(page.locator("#refreshButton")).to_be_enabled()
+            if denied_status is not None:
+                playwright.expect(page.locator("#globalBanner")).to_be_visible()
+                assert f"/coord/tasks/{task_id}" in requests
+            else:
+                playwright.expect(page.locator(".task-card")).to_have_count(1)
+                assert requests == []
+            assert page.locator(".queue").is_visible() and page.locator("#detailPane").is_hidden()
+            assert not page.locator("body").evaluate("el => el.classList.contains('detail-open')")
+            if denied_status in (401, 403):
+                assert page.locator(".task-card").count() == 0
+                assert page.locator("#detailContent").is_hidden()
+            if denied_status == 401:
+                assert "очищены" in page.locator("#globalMessage").inner_text()
+                assert "сохранена" not in page.locator("#globalMessage").inner_text()
+            assert not errors, errors
+        finally:
+            browser.close()

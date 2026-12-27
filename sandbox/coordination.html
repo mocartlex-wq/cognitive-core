@@ -447,14 +447,14 @@
       function authRequired() {
         state.authRequired = true;
         discardVisibleScope();
-        showBanner('Сеанс входа закончился. Данные прежней очереди скрыты. Войдите в Core в новой вкладке и обновите очередь.', true);
+        showBanner('Сеанс входа закончился. Данные прежней очереди скрыты. Несохранённые формы выполнения и приёмки очищены. Войдите в Core в новой вкладке и обновите очередь.', true);
         $('newTaskButton').disabled = true;
         $('openReview').disabled = true;
         $('openClaim').disabled = true;
         $('openSubmit').disabled = true;
       }
       function errorMessage(error) {
-        if (error.status === 401) return 'Нужно войти в Core. Ваша форма сохранена. После входа повторите отправку.';
+        if (error.status === 401) return 'Сеанс входа закончился. Войдите в Core и обновите очередь. Проверьте данные задачи перед повторной отправкой.';
         if (error.status === 409) return 'Задача изменилась или действие уже не соответствует её состоянию. Обновите данные и проверьте результат перед отправкой.';
         if (error.status === 403) {
           if (String(error.detail).includes('independent_session_required')) return 'Исполнитель не может принять собственную работу. Проверку должен выполнить другой сеанс.';
@@ -830,12 +830,12 @@
             const id = state.requestedTask;
             state.requestedTask = null;
             const selected = state.tasks.find(task => task.task_id === id);
-            if (selected) selectTask(selected, false);
+            if (selected) selectTask(selected, true);
             else {
               try {
                 const exact = await request('/coord/tasks/' + encodeURIComponent(id));
                 if (serial !== state.loadSerial) return;
-                selectTask(exact, false);
+                selectTask(exact, true);
               } catch (error) {
                 if (error.status !== 404 || serial !== state.loadSerial) throw error;
                 showBanner('Задача не найдена или больше недоступна. Выберите доступную карточку.');
