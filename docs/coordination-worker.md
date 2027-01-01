@@ -5,11 +5,13 @@ DBOS records execution, retry and recovery history in a **separate PostgreSQL
 database**. A DBOS `SUCCESS` means the worker submitted evidence for review; only
 an independent Core session can accept it as `verified_done`.
 
-The only handler in this release is `workspace_snapshot`. It reads a task's
-explicit Git worktree and publishes a JSON artifact. It cannot execute task text,
-shell commands, deployment instructions or a different handler. Git commands are
-fixed, use no shell and no optional index writes. Repository fsmonitor and
-clean/smudge/process filters are disabled during inspection.
+The worker supports two fixed operations in the same queue and attempt lifecycle.
+Existing tasks with an explicit worktree use `workspace_snapshot`. It reads Git
+metadata without a shell or optional index writes, disabling repository fsmonitor
+and clean/smudge/process filters. With explicit configuration, a task can instead
+use `record_read`. It reads one Core record through the normal owner-scoped API
+used by `cognitive_read_record`. It saves the source UUID and canonical content
+digest. Task descriptions never supply commands, tool names or credentials.
 Submodule contents are deliberately not inspected (`--ignore-submodules=all`),
 so a submodule's own configuration cannot launch a nested process filter. The
 artifact records `submodules_inspected: false`.
@@ -35,6 +37,7 @@ JSON. Obtain credentials through the owner's existing credential process.
 | --- | --- |
 | `COGCORE_COORD_API_URL` | Core origin, e.g. `https://mcp.me-ai.ru`; HTTP allowed only on loopback |
 | `COGCORE_COORD_API_KEY` | Owner-scoped worker key; `COGCORE_API_KEY` is the fallback |
+| `COGCORE_COORD_ENABLE_RECORD_READ` | Set to `1` only for an explicitly authorized worker using its existing owner-scoped record access; disabled by default |
 | `COGCORE_COORD_DB_URL` | Dedicated DBOS PostgreSQL URL; no implicit SQLite fallback |
 | `COGCORE_COORD_AGENT_ID` | Agent identity belonging to the worker key |
 | `COGCORE_COORD_SESSION_ID` | Stable worker session, preserved across process restarts |
@@ -94,6 +97,24 @@ Use actual UUIDs and the current version from `get`. Example `task.json`:
 }
 ```
 
+For a record read, omit `worktree` and supply the exact assigned agent and session
+along with an execution object:
+
+```json
+{
+  "assigned_agent_id": "approved-executor",
+  "assigned_session_id": "approved-executor-session",
+  "execution": {
+    "handler": "record_read",
+    "record_id": "b9644c60-54b5-48c6-8a26-98debee97936"
+  }
+}
+```
+
+The same `coord_task_create` / HTTP entry accepts both task types. Invalid
+execution objects are rejected. The assigned session explicitly enqueues the
+authorized task. The source content is never stored in the technical artifact.
+
 Example `review.json`, after actually checking the saved artifact and criteria:
 
 ```json
@@ -143,21 +164,33 @@ workflow ID for that same running attempt.
 ## Artifact, recovery and cancellation semantics
 
 The artifact is `<task_id>.<attempt_id>.json`. It contains the input fingerprint,
-task/attempt, resolved worktree, observation timestamp, branch, commit, porcelain
-Git status and a content SHA-256. Publication fsyncs a temporary file then creates
+task/attempt, observation timestamp, a content SHA-256, and the proof for its
+operation. For Git the proof is the resolved worktree, branch, commit and
+porcelain status. For a record read the proof is the source UUID and SHA-256 of
+its canonical JSON content (sorted keys, ASCII escaping, compact separators). Publication fsyncs a temporary file then creates
 an exclusive atomic hard link. A competing/recovered invocation validates and
 uses the existing file; it never replaces it or creates a second final artifact.
 The artifact filesystem must support hard links within this directory. A crash
 can leave an inert `.coord-*.tmp` file; such files are not evidence and may be
 removed later after confirming that no worker is active.
 
-Before Git work, artifact publication and submission the step rereads Core and
+Before observation, artifact publication and submission the step rereads Core and
 checks the same worker/session/attempt, input fingerprint and cancellation state.
 An expired lease can be recovered only for that same still-running attempt after
-reconciliation. Before continuing after publication, the worker verifies the
-existing artifact. A crash after Core accepted submission but before DBOS saved
-the result is resolved by comparing current Core evidence with the exact file
-hash; it does not re-submit or claim success from an old receipt.
+reconciliation. The worker saves the completed observation atomically in the
+private `.prepared/` directory before contacting Core again. It associates the
+task input fingerprint and attempt with the preparation stage, the Core version
+and a stable publication effect ID. A retry verifies and reuses these exact bytes.
+A malformed or conflicting checkpoint stops execution rather than repeating the
+observation. Prepared files are internal evidence of an observation, not published
+results. Retain them with the attempt artifacts.
+
+Before continuing after publication the worker verifies the existing artifact.
+A crash after Core accepted submission but before DBOS saved the result is resolved
+by comparing current Core evidence with the exact file hash; it does not re-submit
+or claim success from an old receipt. Automatic continuation covers the allowlisted operations of the current attempt.
+Interactive model context, arbitrary tools and other agent transports have their
+own execution state and are outside this worker. An explicit new attempt still requires coordinator reconciliation.
 
 The filesystem and Core do not share a transaction. Cancellation racing the last
 check may leave an inert artifact for the old attempt. A fresh fence and the Core
@@ -167,7 +200,8 @@ artifact directory must not be writable by an untrusted process during a run.
 This snapshot is a dated observation, not an atomic repository-wide freeze:
 concurrent work can change Git state while it is being read.
 
-Network/server failures are retried five times by the at-least-once DBOS step.
+Transient Core transport failures, rate limits and server errors use up to
+seven step attempts with exponential backoff starting at two seconds.
 Exhausted or permanent failures try to mark the same Core attempt `blocked`, then
 leave the workflow in `ERROR`. If that mutation is rejected or Core is unavailable,
 the workflow still fails; it never returns successful completion. Inspect the
