@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Evidence(BaseModel):
@@ -12,6 +12,13 @@ class Evidence(BaseModel):
     uri: str = Field(min_length=1, max_length=2048)
     description: str = Field(min_length=1, max_length=1000)
     sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+
+
+class RecordReadExecution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    handler: Literal["record_read"]
+    record_id: UUID
 
 
 class TaskCreate(BaseModel):
@@ -27,6 +34,13 @@ class TaskCreate(BaseModel):
     assigned_agent_id: str | None = Field(default=None, max_length=200)
     assigned_session_id: str | None = Field(default=None, max_length=200)
     worktree: str | None = Field(default=None, max_length=1000)
+    execution: RecordReadExecution | None = None
+
+    @model_validator(mode="after")
+    def require_explicit_target(self) -> TaskCreate:
+        if self.execution and (not self.assigned_agent_id or not self.assigned_session_id or self.worktree is not None):
+            raise ValueError("record_read requires an explicit agent and session, without a worktree")
+        return self
 
 
 class TaskAction(BaseModel):

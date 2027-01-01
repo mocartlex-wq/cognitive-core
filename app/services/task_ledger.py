@@ -149,8 +149,10 @@ def transition(task: dict, body: TaskAction, actor: dict, *, now: datetime,
 
 async def create_task(pool, owner: str, actor: dict, body: TaskCreate) -> dict:
     task_id = uuid5(NAMESPACE_URL, f"cogcore-task:{owner}:{body.idempotency_key}")
-    digest = fingerprint({"actor": actor, "body": body.model_dump(mode="json")})
-    data = body.model_dump(mode="json", exclude={"idempotency_key", "session_id", "description"})
+    # Preserve pre-execution-schema hashes and receipts for existing tasks.
+    exclude = {"execution"} if body.execution is None else set()
+    digest = fingerprint({"actor": actor, "body": body.model_dump(mode="json", exclude=exclude)})
+    data = body.model_dump(mode="json", exclude=exclude | {"idempotency_key", "session_id", "description"})
     data.update(schema_version=1, coordinator=actor, worker=None, attempt_id=None,
                 attempt_no=0, result=None, evidence=[], review=None, blocker="", create_hash=digest)
     async with pool.acquire() as conn, conn.transaction():

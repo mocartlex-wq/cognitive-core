@@ -1,4 +1,4 @@
-"""Isolated DBOS executor for explicitly enqueued, read-only workspace snapshots.
+"""Isolated DBOS executor for explicitly enqueued, allowlisted Core tasks.
 
 Core is the business ledger. DBOS stores only technical execution history.
 No credential or client/config object is passed as a durable workflow argument.
@@ -28,6 +28,7 @@ APPLICATION_NAME = "cogcore-coordination"
 APPLICATION_VERSION = "workspace-snapshot-v1"
 WORKFLOW_NAME = "cogcore.workspace_snapshot.v1"
 HANDLER = "workspace_snapshot"
+RECORD_HANDLER = "record_read"
 
 
 class FencedAttempt(RuntimeError):
@@ -60,6 +61,7 @@ class WorkerSettings:
     lease_seconds: int = 300
     reconcile_seconds: float = 15
     project: str | None = None
+    enable_record_read: bool = False
 
     @property
     def queue_name(self) -> str:
@@ -95,7 +97,8 @@ class WorkerSettings:
                    application_name=os.environ.get("COGCORE_COORD_APP_NAME", APPLICATION_NAME),
                    application_version=os.environ.get("COGCORE_COORD_APP_VERSION", APPLICATION_VERSION),
                    concurrency=concurrency, lease_seconds=lease, reconcile_seconds=interval,
-                   project=os.environ.get("COGCORE_COORD_PROJECT") or None)
+                   project=os.environ.get("COGCORE_COORD_PROJECT") or None,
+                   enable_record_read=os.environ.get("COGCORE_COORD_ENABLE_RECORD_READ") == "1")
 
 
 def workflow_id(task_id: str, attempt_id: str) -> str:
@@ -103,9 +106,36 @@ def workflow_id(task_id: str, attempt_id: str) -> str:
 
 
 def input_fingerprint(task: dict) -> str:
-    return digest({"schema_version": 1, "handler": HANDLER, "task_id": task["task_id"],
-                   "worktree": task.get("worktree"), "project": task.get("project"),
-                   "acceptance": task.get("acceptance"), "create_hash": task.get("create_hash")})
+    source = {"schema_version": 1, "handler": HANDLER, "task_id": task["task_id"],
+              "worktree": task.get("worktree"), "project": task.get("project"),
+              "acceptance": task.get("acceptance"), "create_hash": task.get("create_hash")}
+    if task.get("execution") is not None:
+        source["execution"] = task["execution"]
+        source["handler"] = RECORD_HANDLER
+    return digest(source)
+
+
+def execution_target(task: dict, settings: WorkerSettings) -> tuple[str, str]:
+    execution = task.get("execution")
+    if execution is None:
+        return HANDLER, str(allowed_worktree(task, settings))
+    if (not settings.enable_record_read or not isinstance(execution, dict)
+            or set(execution) != {"handler", "record_id"} or execution["handler"] != RECORD_HANDLER
+            or task.get("worktree") is not None
+            or task.get("assigned_agent_id") != settings.agent_id
+            or task.get("assigned_session_id") != settings.session_id):
+        raise ValueError("Task does not have an enabled execution for this agent and session")
+    return RECORD_HANDLER, str(UUID(execution["record_id"]))
+
+
+def observe(client: CoordinationClient, handler: str, target: str) -> dict:
+    if handler == HANDLER:
+        return {"worktree": target, "git": git_snapshot(Path(target))}
+    record = client.read_record(target)
+    if record.get("id") != target or "content" not in record:
+        raise ArtifactConflict("Core returned a different record or omitted its content")
+    # Keep only the proof in technical storage, with no copy of private contents.
+    return {"record": {"id": target, "content_sha256": digest(record["content"])}}
 
 
 def allowed_worktree(task: dict, settings: WorkerSettings) -> Path:
@@ -122,7 +152,7 @@ def artifact_path(settings: WorkerSettings, task_id: str, attempt_id: str) -> Pa
     return settings.artifacts_dir / f"{UUID(task_id)}.{UUID(attempt_id)}.json"
 
 
-def read_artifact(path: Path, task_id: str, attempt_id: str, fingerprint: str) -> dict | None:
+def read_artifact(path: Path, task_id: str, attempt_id: str, fingerprint: str, handler: str = HANDLER) -> dict | None:
     if not path.exists() and not path.is_symlink():
         return None
     if path.is_symlink() or path.resolve() != path or not path.is_file():
@@ -133,10 +163,17 @@ def read_artifact(path: Path, task_id: str, attempt_id: str, fingerprint: str) -
         artifact = json.loads(path.read_text(encoding="utf-8"))
         content_hash = artifact["content_sha256"]
         content = {k: v for k, v in artifact.items() if k != "content_sha256"}
-        valid = (artifact["schema_version"] == 1 and artifact["handler"] == HANDLER
+        valid = (artifact["schema_version"] == 1 and artifact["handler"] == handler
                  and artifact["task_id"] == task_id and artifact["attempt_id"] == attempt_id
                  and artifact["input_fingerprint"] == fingerprint and content_hash == digest(content)
-                 and isinstance(artifact["git"], dict) and bool(artifact["observed_at"]))
+                 and isinstance(artifact["git" if handler == HANDLER else "record"], dict)
+                 and bool(artifact["observed_at"]))
+        stage_fields = {"stage", "prepared_core_version", "effect_id"}
+        if handler != HANDLER or stage_fields.intersection(artifact):
+            valid = (valid and artifact.get("stage") == "prepare_" + handler
+                     and type(artifact.get("prepared_core_version")) is int
+                     and artifact["prepared_core_version"] >= 1
+                     and artifact.get("effect_id") == workflow_id(task_id, attempt_id) + ":publish")
         if not valid:
             raise ValueError("mismatch")
     except (ValueError, TypeError, KeyError, UnicodeError) as exc:
@@ -239,8 +276,10 @@ def renew(client: CoordinationClient, settings: WorkerSettings, task_id: str, at
     return current
 
 
-def _evidence(path: Path) -> dict:
-    return {"uri": path.as_uri(), "description": "Read-only Git workspace snapshot; independent verification required",
+def _evidence(path: Path, handler: str) -> dict:
+    description = ("Read-only Git workspace snapshot; independent verification required" if handler == HANDLER
+                   else "Core record UUID and content digest; independent verification required")
+    return {"uri": path.as_uri(), "description": description,
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
 
@@ -267,37 +306,54 @@ def run_attempt(client: CoordinationClient, settings: WorkerSettings, task_id: s
         raise FencedAttempt("Workflow belongs to a different worker session")
     task = client.get(task_id)
     assert_identity(task, settings, attempt_id, fingerprint)
-    worktree = allowed_worktree(task, settings)
+    handler, target = execution_target(task, settings)
     path = artifact_path(settings, task_id, attempt_id)
-    artifact = read_artifact(path, task_id, attempt_id, fingerprint)
+    artifact = read_artifact(path, task_id, attempt_id, fingerprint, handler)
     if task["status"] in {"review", "verified_done"} and artifact is not None:
         # A crash after Core committed submit, before DBOS checkpointed its response.
-        evidence = _evidence(path)
+        evidence = _evidence(path, handler)
         if evidence in task.get("evidence", []):
             return _submission(task_id, attempt_id, evidence)
         raise FencedAttempt("Existing submission does not match this artifact")
-    reconciliation = ("Verified existing atomic artifact " + artifact["content_sha256"] if artifact else
-                      "No published artifact for this attempt; only the bounded read-only snapshot may run")
-    renew(client, settings, task_id, attempt_id, fingerprint, reconciliation)
     if artifact is None:
-        artifact = {"schema_version": 1, "handler": HANDLER, "task_id": task_id, "attempt_id": attempt_id,
-                    "input_fingerprint": fingerprint, "worktree": str(worktree),
-                    "observed_at": datetime.now(timezone.utc).isoformat(), "git": git_snapshot(worktree)}
-        artifact["content_sha256"] = digest(artifact)
-        renew(client, settings, task_id, attempt_id, fingerprint, "Read-only Git inspection finished; no artifact published yet")
-        publish_artifact(path, artifact)
+        prepared_dir = settings.artifacts_dir / ".prepared"
+        prepared_dir.mkdir(mode=0o700, exist_ok=True)
+        if prepared_dir.resolve() != prepared_dir or not prepared_dir.is_dir():
+            raise ArtifactConflict("Prepared checkpoint directory is outside the configured path")
+        prepared_path = prepared_dir / path.name
+        prepared = read_artifact(prepared_path, task_id, attempt_id, fingerprint, handler)
+        if prepared is None:
+            task = renew(client, settings, task_id, attempt_id, fingerprint,
+                         "No prepared or published observation for this attempt")
+            observation = observe(client, handler, target)
+            prepared = {"schema_version": 1, "handler": handler, "task_id": task_id, "attempt_id": attempt_id,
+                        "input_fingerprint": fingerprint, "stage": "prepare_" + handler,
+                        "effect_id": workflow_id(task_id, attempt_id) + ":publish",
+                        "prepared_core_version": task["version"],
+                        "observed_at": datetime.now(timezone.utc).isoformat(), **observation}
+            prepared["content_sha256"] = digest(prepared)
+            # Commit the observation before the next network call. A restored connection
+            # must not cause another observation or change the bytes of this effect.
+            publish_artifact(prepared_path, prepared)
+            prepared = read_artifact(prepared_path, task_id, attempt_id, fingerprint, handler)
+        if (prepared is None or prepared.get("stage") != "prepare_" + handler
+                or prepared["prepared_core_version"] > task["version"]):
+            raise ArtifactConflict("Missing or incompatible prepared checkpoint")
+        renew(client, settings, task_id, attempt_id, fingerprint,
+              "Verified prepared observation " + prepared["content_sha256"] + "; not yet published")
+        publish_artifact(path, prepared)
         _test_crash(settings, "after_publish")
-        artifact = read_artifact(path, task_id, attempt_id, fingerprint)
-        if artifact is None:
-            raise ArtifactConflict("Atomic artifact disappeared before submission")
-    evidence = _evidence(path)
+        artifact = read_artifact(path, task_id, attempt_id, fingerprint, handler)
+        if artifact != prepared:
+            raise ArtifactConflict("Published result does not match the prepared checkpoint")
+    evidence = _evidence(path, handler)
     task = renew(client, settings, task_id, attempt_id, fingerprint,
                  "Verified atomic artifact " + artifact["content_sha256"] + "; ready for independent review")
     submitted = client.action(task_id, {"action": "submit", "session_id": settings.session_id,
                                       "attempt_id": attempt_id, "expected_version": task["version"],
                                       "idempotency_key": f"coord:submit:{attempt_id}:{task['version']}",
-                                      "detail": "workspace_snapshot artifact recorded; independent review required",
-                                      "next_step": "An independent session verifies the artifact, worktree and acceptance criteria",
+                                      "detail": f"{handler} artifact recorded; independent review required",
+                                      "next_step": "An independent session verifies the source, artifact and acceptance criteria",
                                       "evidence": [evidence]})
     assert_identity(submitted, settings, attempt_id, fingerprint)
     if submitted["status"] != "review" or evidence not in submitted.get("evidence", []):
@@ -313,7 +369,7 @@ def block_failed_attempt(client: CoordinationClient, settings: WorkerSettings, t
                  "Technical handler failed; no automatic retry or acceptance. Inspect attempt artifact before coordinator retry")
     receipt = client.action(task_id, {"action": "block", "session_id": session_id, "attempt_id": attempt_id,
                                     "expected_version": task["version"], "idempotency_key": f"coord:block:{attempt_id}:{task['version']}",
-                                    "detail": "Durable snapshot handler failed; inspect DBOS execution and attempt artifact",
+                                    "detail": "Durable execution failed; inspect DBOS execution and attempt artifact",
                                     "next_step": "Coordinator reconciles existing effects before retrying the task"})
     if receipt["status"] != "blocked":
         raise FencedAttempt("Core did not acknowledge blocking the failed attempt")
@@ -328,7 +384,7 @@ def _dbos_client(settings: WorkerSettings):
 def enqueue_task(client: CoordinationClient, durable_client, settings: WorkerSettings, task_id: str) -> dict:
     task_id = str(UUID(task_id))
     task = client.get(task_id)
-    allowed_worktree(task, settings)  # Reject unsafe/unconfigured input before taking ownership.
+    execution_target(task, settings)  # Reject unsafe/unconfigured input before taking ownership.
     fingerprint = input_fingerprint(task)
     if task["status"] == "queued":
         client.action(task_id, {"action": "claim", "session_id": settings.session_id,
@@ -374,7 +430,7 @@ def start(settings: WorkerSettings) -> None:
                  "enable_otlp": False, "serializer": DBOSPortableJSONSerializer(),
                  "max_executor_threads": max(4, settings.concurrency + 2)})
 
-    @DBOS.step(name="cogcore.snapshot_step.v1", retries_allowed=True, max_attempts=5, interval_seconds=1,
+    @DBOS.step(name="cogcore.snapshot_step.v1", retries_allowed=True, max_attempts=7, interval_seconds=2,
                should_retry=lambda error: isinstance(error, CoordinationError) and error.retryable)
     def snapshot_step(task_id: str, attempt_id: str, session_id: str, fingerprint: str) -> dict:
         return run_attempt(CoordinationClient.from_env(), settings, task_id, attempt_id, session_id, fingerprint)

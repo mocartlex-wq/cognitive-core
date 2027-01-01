@@ -55,9 +55,9 @@ class CoordinationClient:
         return cls(base_url or os.environ.get("COGCORE_COORD_API_URL", "http://127.0.0.1:9001"),
                    os.environ.get("COGCORE_COORD_API_KEY") or os.environ.get("COGCORE_API_KEY", ""))
 
-    def _request(self, method: str, path: str, body: dict | None = None) -> dict:
+    def _request(self, method: str, path: str, body: dict | None = None, *, prefix: str = "/coord/tasks") -> dict:
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
-        request = Request(self.base_url + "/coord/tasks" + path, data=data, method=method,
+        request = Request(self.base_url + prefix + path, data=data, method=method,
                           headers={"X-API-Key": self._api_key, "Accept": "application/json",
                                    "Content-Type": "application/json"})
         try:
@@ -96,6 +96,9 @@ class CoordinationClient:
             if cursor in seen:
                 raise CoordinationError("Core API repeated a pagination cursor", 502)
             seen.add(cursor)
+
+    def read_record(self, record_id: str) -> dict:
+        return self._request("GET", "/" + str(UUID(record_id)), prefix="/events")
 
     def get(self, task_id: str) -> dict:
         return self._request("GET", "/" + str(UUID(task_id)))

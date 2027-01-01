@@ -151,6 +151,53 @@ def test_snapshot_only_submits_for_review_and_reuses_exact_artifact(workspace):
     assert [x["action"] for x in ledger.actions].count("submit") == 1
 
 
+def test_recovery_after_prepare_reuses_observation(workspace, monkeypatch):
+    repo, artifacts, settings = workspace
+    ledger = Ledger(repo, settings)
+    ledger.claim()
+    renew = worker.renew
+
+    def disconnect(client, settings, task_id, attempt_id, fingerprint, reconciliation):
+        if reconciliation.startswith("Verified prepared observation"):
+            raise cli.CoordinationError("simulated transport failure before publication")
+        return renew(client, settings, task_id, attempt_id, fingerprint, reconciliation)
+
+    monkeypatch.setattr(worker, "renew", disconnect)
+    with pytest.raises(cli.CoordinationError):
+        run(ledger, settings)
+    prepared, = (artifacts / ".prepared").glob("*.json")
+    original = prepared.read_bytes()
+    snapshot = json.loads(original)
+    assert snapshot["stage"] == "prepare_workspace_snapshot"
+    assert snapshot["prepared_core_version"] == ledger.task["version"]
+    assert snapshot["effect_id"] == worker.workflow_id(ledger.task["task_id"], ledger.task["attempt_id"]) + ":publish"
+    assert not list(artifacts.glob("*.json"))
+
+    (repo / "README.txt").write_text("different after reconnect\n", encoding="utf-8")
+    monkeypatch.setattr(worker, "renew", renew)
+    monkeypatch.setattr(worker, "git_snapshot", lambda *_: pytest.fail("The prepared observation must be reused"))
+    result = run(ledger, settings)
+    published, = artifacts.glob("*.json")
+    assert result["submission_status"] == "review"
+    assert published.read_bytes() == original
+    assert [entry["action"] for entry in ledger.actions].count("submit") == 1
+
+
+def test_prepared_checkpoint_conflict_does_not_repeat_or_publish(workspace, monkeypatch):
+    repo, artifacts, settings = workspace
+    ledger = Ledger(repo, settings)
+    task = ledger.claim()
+    prepared_dir = artifacts / ".prepared"
+    prepared_dir.mkdir()
+    path = prepared_dir / worker.artifact_path(settings, task["task_id"], task["attempt_id"]).name
+    path.write_text('{"content_sha256":"unexpected"}', encoding="utf-8")
+    monkeypatch.setattr(worker, "git_snapshot", lambda *_: pytest.fail("Unknown checkpoint must stop the attempt"))
+    with pytest.raises(worker.ArtifactConflict):
+        run(ledger, settings)
+    assert not list(artifacts.glob("*.json"))
+    assert [entry["action"] for entry in ledger.actions] == ["claim"]
+
+
 def test_recovery_after_publish_before_checkpoint(workspace, monkeypatch):
     repo, artifacts, settings = workspace
     ledger = Ledger(repo, settings)
@@ -172,6 +219,19 @@ def test_recovery_after_publish_before_checkpoint(workspace, monkeypatch):
     assert len(list(artifacts.glob("*.json"))) == 1
     assert "recover" in [x["action"] for x in ledger.actions]
     assert ledger.task["attempt_no"] == 1 and ledger.task["status"] == "review"
+
+
+def test_record_execution_requires_permission_and_exact_target(workspace):
+    _, _, settings = workspace
+    key = str(uuid4())
+    task = {"execution": {"handler": "record_read", "record_id": key},
+            "assigned_agent_id": settings.agent_id, "assigned_session_id": settings.session_id}
+    with pytest.raises(ValueError, match="enabled execution"):
+        worker.execution_target(task, settings)
+    configured = replace(settings, enable_record_read=True)
+    assert worker.execution_target(task, configured) == ("record_read", key)
+    with pytest.raises(ValueError, match="enabled execution"):
+        worker.execution_target({**task, "assigned_session_id": "different"}, configured)
 
 
 def test_lost_submit_response_reconciles_committed_evidence(workspace):
